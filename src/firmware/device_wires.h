@@ -130,6 +130,8 @@ struct DeviceWires {
 
     svc::disc::DiscReadService::GeomCell disc_geometry_{};
     svc::disc::DiscReadService::CountCell disc_counters_{};
+
+    app::DiskRelay::RtKick rt_disk_kick_;
     app::DiskRelays disk_relays_;
     hal::PinLevelCell pin_levels_{};
 

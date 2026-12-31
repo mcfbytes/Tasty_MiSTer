@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "app/evt_taker.h"
 #include "app/info_notice.h"
@@ -43,7 +44,7 @@ public:
         infra::Tally malformed{};
     };
 
-    explicit OcramEventRelay(const Wiring& w) noexcept : w_(w) {}
+    explicit OcramEventRelay(Wiring w) noexcept : w_(std::move(w)) {}
 
     OcramEventRelay(const OcramEventRelay&) = delete;
     OcramEventRelay& operator=(const OcramEventRelay&) = delete;

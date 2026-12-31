@@ -326,6 +326,8 @@ bool SystemPage::shown_(SystemItem it, const PageView& at) const noexcept {
             return session_.front_end_live() && !session_.core_loaded;
         case SystemItem::RemapKeyboard:
             return !session_.core_loaded;
+        case SystemItem::Scripts:
+            return session_.offers_scripts();
         case SystemItem::ButtonRemap:
             return session_.core_loaded;
         case SystemItem::ResetPlayers:
@@ -342,7 +344,6 @@ bool SystemPage::shown_(SystemItem it, const PageView& at) const noexcept {
         case SystemItem::Core:
         case SystemItem::SwitchStorage:
         case SystemItem::DefineJoystick:
-        case SystemItem::Scripts:
         case SystemItem::Help:
         case SystemItem::Reboot:
         case SystemItem::Autosave:
@@ -545,7 +546,12 @@ void SystemPage::for_each_row(Visit&& visit, const PageView& at) const {
         const std::string text = audio_rows_.classic_text(a, at);
         draw_item(it, text, audio_rows_.stippled(a, at));
     }
-    draw_label(SystemItem::Scripts);
+
+    if (shown_(SystemItem::Scripts, at)) {
+        draw_label(SystemItem::Scripts);
+    } else {
+        visit(line_of_(SystemItem::Scripts, at), std::nullopt, std::string_view{}, false);
+    }
     draw_label(SystemItem::Help);
     if (shown_(SystemItem::About, at))
         draw_label(SystemItem::About);
@@ -757,6 +763,10 @@ Transition SystemPage::handle(const UiEvent& ev, PageCall& at) {
         case SystemItem::Exit:
             return Transition::leave();
         case SystemItem::Scripts:
+            if (!shown_(SystemItem::Scripts, at.view())) {
+                refusals_.add();
+                return Transition{};
+            }
             return open_scripts_(at);
         case SystemItem::LockOsd:
             return lock_osd_(at);

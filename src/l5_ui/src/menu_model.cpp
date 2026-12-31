@@ -23,6 +23,7 @@
 #include <utility>
 
 #include "app/event.h"
+#include "app/fb_terminal_host.h"
 #include "app/hd/hd_crumb.h"
 #include "app/identity_latch.h"
 #include "app/notice_echo.h"
@@ -438,6 +439,29 @@ void MenuModel::open_owed_root_(PageContext& ctx) {
     if (menu_up())
         return;
     replace_root_(ctx);
+    return_console_(ctx);
+}
+
+void MenuModel::return_console_(PageContext& ctx) {
+    if (!front_end_live() || stack_.empty() || !ctx.session.console_view)
+        return;
+    if (launcher_hosting())
+        return;
+    if (!ctx.terminal || !ctx.terminal->left_running())
+        return;
+    apply(Transition::push(PageId::FbTerminal), ctx);
+}
+
+bool MenuModel::leave_console_(const UiEvent& ev, PageContext& ctx) {
+    const auto top = stack_.top();
+    if (!top || top->facts().keys != PageKeys::Terminal)
+        return false;
+    PageCall at = lend_(ctx);
+    const Transition t = top->handle(ev, at);
+    if (t.kind() == Transition::Kind::Stay)
+        return false;
+    apply(t, ctx);
+    return true;
 }
 
 void MenuModel::open_menu(PageContext& ctx) {
@@ -599,16 +623,11 @@ void MenuModel::on_core_load_done(
                 .unix_time = at.time_since_epoch().count(),
             }
         );
-        if (recent_games_.built() && ctx.recents.has_value()) {
-            const app::RememberedStem stem = file_stem();
-            recent_games_.update(
-                ctx.files,
-                *ctx.recents,
-                played_record_(stem),
-                ctx.clock,
-                played_records_(ctx)
-            );
-        }
+    }
+
+    if (recent_games_.built()) {
+        const app::RememberedStem stem = file_stem();
+        recent_games_.relist(ctx.files, played_record_(stem), ctx.clock, played_records_(ctx));
     }
     if (asks)
         asks->forget_through(tag);
@@ -800,6 +819,11 @@ MenuModel::KeyPhase MenuModel::pump_key_(PageContext& ctx) {
     }
 
     if (!menu_has_focus()) {
+        if (buttons.intersects({UiEvent::Menu}) && leave_console_(*ev, ctx)) {
+            out.did = true;
+            out.round_over = true;
+            return out;
+        }
 
         if (buttons.intersects({UiEvent::Menu}) && stack_.key_owner() != PageKeys::Terminal) {
             if (osd_open()) {
@@ -1129,8 +1153,10 @@ void MenuModel::on_core_loaded(proto::CoreType type, bool front_end, PageContext
         return;
     }
     const bool hosted = launcher_cell_.sample().value.hosting;
-    if (binding_.ui_capable() && binding_.front_end() && !hosted)
+    if (binding_.ui_capable() && binding_.front_end() && !hosted) {
         open_root(ctx);
+        return_console_(ctx);
+    }
 }
 
 void MenuModel::rebuild_masked_(Page& page, const PageFactory::Parts& parts, PageCall& at) {
@@ -1424,6 +1450,9 @@ void MenuModel::open_root(PageContext& ctx) {
         seed_navigator(ctx);
         arm_auto_pop(ctx);
         repaint_ = true;
+
+        if (ctx.terminal && ctx.terminal->view_missed())
+            return_console_(ctx);
         return;
     }
 }

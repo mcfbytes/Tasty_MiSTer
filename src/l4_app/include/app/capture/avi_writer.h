@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <utility>
 
 #include "app/capture/avi_format.h"
 #include "app/capture/avi_write_status.h"
@@ -42,7 +43,7 @@ public:
         <= std::numeric_limits<std::size_t>::max() / avi::kIndexEntry
     );
 
-    explicit AviWriter(const Wiring& w) noexcept : w_(w) {}
+    explicit AviWriter(Wiring w) noexcept : w_(std::move(w)) {}
 
     AviWriter(const AviWriter&) = delete;
     AviWriter& operator=(const AviWriter&) = delete;

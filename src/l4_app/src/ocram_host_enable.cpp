@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <utility>
 
+#include "app/ocram_frame_grant.h"
 #include "infra/prelude.h"
 #include "proto/disk_act.h"
 
@@ -200,6 +201,14 @@ std::optional<OcramHostEnable::Session> OcramHostEnable::read_session() noexcept
                 why
             );
     }
+    if (page.c_caps().ide_frames()) {
+        if (const char* why = ide_frames_(got); why != nullptr)
+            std::fprintf(
+                stderr,
+                "mister: OCRAM: no IDE frames (%s): disk acts stay on the link\n",
+                why
+            );
+    }
 
     if (link_caps_.disk_lane() && !bind_disk_lane_(got)) {
         counts_.ocram_refusals.add();
@@ -304,6 +313,15 @@ const char* OcramHostEnable::lane_rings_(const ocram::ControlPage& page, Session
         return "C_K[9] names no select";
     got.lane = *ring;
     got.lane_shape = shape;
+    return nullptr;
+}
+
+const char* OcramHostEnable::ide_frames_(Session& got) noexcept {
+    if (!got.lane || !got.lane_shape)
+        return "no download lane to play them";
+    if (!OcramFrameGrant::playable_on(*got.lane_shape))
+        return "C_K[9] lacks UIO or OSD on VGA";
+    got.ide_frames = true;
     return nullptr;
 }
 

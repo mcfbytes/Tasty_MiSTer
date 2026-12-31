@@ -18,6 +18,7 @@
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "os/clock.h"
+#include "os/raw_monotonic_clock.h"
 #include "proto/autosave_policy.h"
 #include "proto/save_stage.h"
 #include "proto/types.h"
@@ -84,6 +85,9 @@ public:
     void note_in_place_closed() noexcept;
 
     void note_image_write() noexcept;
+
+    [[nodiscard]] os::RawMonotonicClock::time_point write_begins() const noexcept;
+    void note_write_took(os::RawMonotonicClock::time_point began) noexcept;
 
     void serve() noexcept override;
     [[nodiscard]] bool idle() const noexcept override;

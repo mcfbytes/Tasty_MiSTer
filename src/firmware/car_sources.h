@@ -11,6 +11,7 @@ namespace mister::fw {
 struct CarSources {
     DiskActCounters floppy{};
     DiskActCounters ide{};
+    DiskActCounters bus{};
     infra::OptRef<const app::StageRouteCell> stage{};
     infra::OptRef<const app::CaptureTallyCell> captures{};
 };

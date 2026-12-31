@@ -2,6 +2,8 @@
 #include "os/epoll_set.h"
 
 #include <cerrno>
+#include <cstddef>
+#include <span>
 #include <utility>
 
 #include "infra/prelude.h"
@@ -71,7 +73,7 @@ Ex<EpollSet::Ready> EpollSet::wait(infra::ParkTimeout timeout) const noexcept {
         return std::unexpected(infra::errno_error(Errc::os, ERR_SITE(), errno));
     Ready ready;
     auto slot = ready.slots_.begin();
-    for (const epoll_event& e : raw | std::views::take(n))
+    for (const epoll_event& e : std::span(raw).first(static_cast<std::size_t>(n)))
         *slot++ = Event{e};
     return ready;
 }

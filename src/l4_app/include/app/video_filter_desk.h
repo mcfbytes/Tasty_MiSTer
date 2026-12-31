@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "hal/types.h"
@@ -77,7 +78,7 @@ public:
         bool direct_video = false;
     };
 
-    explicit VideoFilterDesk(Wiring w) noexcept : w_(w) {}
+    explicit VideoFilterDesk(Wiring w) noexcept : w_(std::move(w)) {}
 
     VideoFilterDesk(const VideoFilterDesk&) = delete;
     VideoFilterDesk& operator=(const VideoFilterDesk&) = delete;

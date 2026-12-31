@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 
 #include "app/load_estimate.h"
 #include "cores/progress.h"
@@ -29,7 +30,7 @@ public:
         const SdramLatch& sdram_latch;
     };
 
-    explicit MenuDiagnostics(Wiring w) noexcept : w_(w) {}
+    explicit MenuDiagnostics(Wiring w) noexcept : w_(std::move(w)) {}
 
     struct ProgressHeard {
         cores::Progress last{};

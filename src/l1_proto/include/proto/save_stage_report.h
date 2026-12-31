@@ -4,6 +4,7 @@
 #include <type_traits>
 
 #include "infra/indexed_array.h"
+#include "infra/narrow_duration.h"
 #include "infra/tally.h"
 #include "os/raw_monotonic_clock.h"
 #include "proto/autosave_policy.h"
@@ -30,6 +31,8 @@ struct SaveStageReport {
         CommitAllSeq commit_all_served{};
 
         os::RawMonotonicClock::time_point last_image_write = kNoWrite;
+
+        infra::Micros32 file_write_max{};
 
         [[nodiscard]] constexpr bool none_in_place() const noexcept {
             return in_place.none() && in_place_unmatched == infra::Tally{};

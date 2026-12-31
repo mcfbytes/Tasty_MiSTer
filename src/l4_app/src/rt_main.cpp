@@ -189,10 +189,16 @@ void RtMain::serve(infra::OptRef<proto::link::Wire> lent) noexcept {
     const infra::OptRef<proto::link::Wire> wire = lent_wire_(lent);
 
     if (transfer_holds_() || !wire) {
+
+        if (ring_may_fill_())
+            session_->disks().follow();
         exec_().end_round(reactor::RoundTail::StepsOnly);
         return;
     }
-    exec_().service_round(*wire);
+
+    using OffTick = reactor::Executive::OffTick;
+    const bool answered = !tick && session_ && session_->disks().answer_home();
+    exec_().service_round(*wire, answered ? OffTick::Serve : OffTick::Rest);
     if (wire_held_()) {
         exec_().end_round(reactor::RoundTail::Idle);
         return;
@@ -352,6 +358,8 @@ void RtMain::drain_ops() noexcept {
 
     if (input_kick_)
         input_kick_->consume();
+    if (disk_kick_)
+        disk_kick_->consume();
     OpRoundBudget input_ops{kInputOpBudget};
     drain_(session_->input_inbox(), input_ops, closed);
 }
@@ -572,6 +580,14 @@ bool RtMain::dat_window_held_() const noexcept {
 
 bool RtMain::off_link_sole_hold_() const noexcept {
     return session_ && session_->line().off_link_alone();
+}
+
+bool RtMain::ring_may_fill_() const noexcept {
+    return session_
+        && session_->wire_hold() == LinkSession::WireHold::Frames
+        && session_->input_inbox().drained()
+        && session_->ui_inbox().drained()
+        && session_->link_inbox().drained();
 }
 
 bool RtMain::transfer_holds_() const noexcept {

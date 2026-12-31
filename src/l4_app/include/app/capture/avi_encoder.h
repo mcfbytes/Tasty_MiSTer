@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <utility>
 
 #include "app/capture/avi_frame_count.h"
 #include "app/capture/avi_frame_index.h"
@@ -64,9 +65,9 @@ public:
     static constexpr std::chrono::nanoseconds kFlushNs{250'000'000};
     static constexpr std::size_t kMinSlotBytes = 1024u * 1024u;
 
-    explicit AviEncoder(const Wiring& w) noexcept : w_(w) {}
+    explicit AviEncoder(Wiring w) noexcept : w_(std::move(w)) {}
 
-    AviEncoder(const Wiring& w, const Limits& l) noexcept : w_(w), lim_(l) {}
+    AviEncoder(Wiring w, const Limits& l) noexcept : w_(std::move(w)), lim_(l) {}
 
     AviEncoder(const AviEncoder&) = delete;
     AviEncoder& operator=(const AviEncoder&) = delete;

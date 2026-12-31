@@ -21,8 +21,12 @@ public:
 
     [[nodiscard]] virtual bool takes(LinkSel sel, FioWordCount words) const noexcept = 0;
 
+    [[nodiscard]] virtual bool has_room(LinkSel sel, FioWordCount words) const noexcept = 0;
+
     [[nodiscard]] virtual FrameTicket ticket() const noexcept = 0;
     [[nodiscard]] virtual FramePlay play_of(FrameTicket ticket) const noexcept = 0;
+
+    [[nodiscard]] virtual bool ide_frames() const noexcept = 0;
 
     [[nodiscard]] virtual bool captures() const noexcept = 0;
 

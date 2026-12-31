@@ -388,6 +388,10 @@ bool UiRound::terminal_owns_keys_() const noexcept {
     return model_.stack().key_owner() == PageKeys::Terminal;
 }
 
+bool UiRound::console_view_up_() const noexcept {
+    return model_.stack().holds(PageId::FbTerminal);
+}
+
 bool UiRound::publish_visibility(proto::LinkOp::OsdShow show, proto::OsdTarget target) {
     vis_pubs_.add();
     const proto::LinkOp::SetOsdVisible op{.show = show, .target = target};
@@ -538,7 +542,6 @@ struct UiRound::Pass {
     bool fb_terminal = false;
     app::IdleKnobsCell::Sample idle_knobs{};
     bool idle = false;
-    bool terminal_top = false;
     os::RawMonotonicClock::time_point now{};
     app::UiRoundEdge edge{};
 };
@@ -597,7 +600,7 @@ void UiRound::run_(UiPassStep::Step step, Pass& pass) {
             pump_(pass);
             return;
         case S::FrontEnd:
-            round_front_end_(pass);
+            round_front_end_();
             return;
         case S::IniName:
             follow_ini_();
@@ -729,12 +732,11 @@ void UiRound::pump_(Pass& pass) {
     }
 }
 
-void UiRound::round_front_end_(Pass& pass) {
+void UiRound::round_front_end_() {
 
-    pass.terminal_top = terminal_owns_keys_();
     front_end_.round(
         model_.status_words(),
-        model_.front_end() && !model_.launcher_hosting() && !pass.terminal_top,
+        model_.front_end() && !model_.launcher_hosting() && !console_view_up_(),
         ctx_.ui_requests
     );
     console_flag_.round(
@@ -849,8 +851,8 @@ void UiRound::tick_hd_() {
 
 app::UiRoundEdge UiRound::edge_(const Pass& pass) const {
 
-    const bool vga_only = !model_.rescue_open()
-        && ((hd_ && hd_->intends_hdmi()) || pass.terminal_top);
+    const bool nag_on_top = model_.stack().top_id() == PageId::FbTerminal;
+    const bool vga_only = !model_.rescue_open() && ((hd_ && hd_->intends_hdmi()) || nag_on_top);
     const proto::OsdTarget menu_target = vga_only ? proto::OsdTarget::Vga : proto::OsdTarget::All;
     return app::UiRoundEdge{
         .pumped = !pass.idle,

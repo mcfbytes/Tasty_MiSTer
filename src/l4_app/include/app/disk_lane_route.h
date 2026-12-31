@@ -39,6 +39,7 @@ struct DiskLaneRoute {
     infra::Tally strays{};
     infra::Tally cut{};
     infra::Tally lost{};
+    infra::Tally left_idle{};
     infra::Tally stuck{};
     infra::Micros32 wait_max{};
     infra::Micros32 hold_max{};

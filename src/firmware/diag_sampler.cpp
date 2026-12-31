@@ -54,7 +54,8 @@ DiagRecords make_records(const DiagSampler::Sources& sources) noexcept {
             d.io_pass,
             d.pad_route,
             d.pad_lease,
-            infra::OptRef{d.window_counts}
+            infra::OptRef{d.window_counts},
+            d.save_stages
         },
         RndRecord{d.round_timing},
         TasRecord{sources.replay},

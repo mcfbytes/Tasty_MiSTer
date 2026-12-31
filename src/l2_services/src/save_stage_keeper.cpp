@@ -11,6 +11,7 @@
 
 #include "infra/errno.h"
 #include "infra/message_sum.h"
+#include "infra/narrow_duration.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
 #include "infra/span_cut.h"
@@ -291,6 +292,20 @@ void SaveStageKeeper::note_in_place_closed() noexcept {
 void SaveStageKeeper::note_image_write() noexcept {
     TASTY_SEAT_BODY(SaveStageKeeper);
     summary_.last_image_write = clock_.now();
+    publish_();
+}
+
+os::RawMonotonicClock::time_point SaveStageKeeper::write_begins() const noexcept {
+    TASTY_SEAT_BODY(SaveStageKeeper);
+    return clock_.now();
+}
+
+void SaveStageKeeper::note_write_took(os::RawMonotonicClock::time_point began) noexcept {
+    TASTY_SEAT_BODY(SaveStageKeeper);
+    const infra::Micros32 longest = infra::worst(summary_.file_write_max, clock_.now() - began);
+    if (longest == summary_.file_write_max)
+        return;
+    summary_.file_write_max = longest;
     publish_();
 }
 

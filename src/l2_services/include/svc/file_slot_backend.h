@@ -220,6 +220,11 @@ private:
     [[nodiscard]] const ISlotFile& serving_() const noexcept;
 
     void close_() noexcept;
+
+    [[nodiscard]] Ex<infra::ByteCount> write_slot_(
+        proto::FileOffset at,
+        std::span<const std::byte> src
+    );
     [[nodiscard]] Ex<infra::ByteCount> demote_(
         proto::FileOffset at,
         std::span<const std::byte> src

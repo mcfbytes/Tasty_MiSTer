@@ -24,6 +24,10 @@ constexpr ocram::Words kWidestFrame = ocram::Words::of(
        + ocram::Words::carrying_halves(OcramFrameLane::kBoundSiteWords.size()).size())
 );
 
+constexpr ocram::Words kBlockRecord = kHeaderWords
+    + ocram::Words::carrying(proto::DiskAct::max_words());
+constexpr ocram::Words kMostStanding = kBlockRecord + kBlockRecord + kBlockRecord + kBlockRecord;
+
 }
 
 bool OcramFrameLane::bind(const OcramFrameGrant& grant) noexcept {
@@ -37,6 +41,7 @@ bool OcramFrameLane::bind(const OcramFrameGrant& grant) noexcept {
     lend_ = grant.lend;
     shape_ = grant.shape;
     captures_ = grant.captures;
+    ide_frames_ = grant.ide_frames;
     return true;
 }
 
@@ -49,6 +54,7 @@ void OcramFrameLane::unbind() noexcept {
     lend_ = ocram::RingLend{};
     shape_.reset();
     captures_ = false;
+    ide_frames_ = false;
 }
 
 Ex<void> OcramFrameLane::begin(proto::LinkSel sel, hal::LinkWord op) {
@@ -96,6 +102,11 @@ Ex<void> OcramFrameLane::end() {
         counts_.posted.add();
     }
     return {};
+}
+
+bool OcramFrameLane::ide_frames() const noexcept {
+    TASTY_SEAT_BODY(OcramFrameLane);
+    return ide_frames_ && lend_.lent();
 }
 
 bool OcramFrameLane::captures() const noexcept {
@@ -202,14 +213,26 @@ bool OcramFrameLane::takes(proto::LinkSel sel, proto::FioWordCount words) const 
     TASTY_SEAT_BODY(OcramFrameLane);
     if (!lend_.lent() || suspended_ || posted_ || words > kStageFrame)
         return false;
-    const Plays plays = plays_(sel);
-    if (plays.count == 0)
+    if (plays_(sel).count == 0)
         return false;
+    return extent_(sel, words) <= lend_.desc().words();
+}
+
+bool OcramFrameLane::has_room(proto::LinkSel sel, proto::FioWordCount words) const noexcept {
+    TASTY_SEAT_BODY(OcramFrameLane);
+    if (!ring_ || !takes(sel, words))
+        return false;
+    const ocram::Words need = extent_(sel, words);
+    const ocram::Words room = ring_->room();
+    return need <= room && ring_->size() - room + need <= kMostStanding;
+}
+
+ocram::Words OcramFrameLane::extent_(proto::LinkSel sel, proto::FioWordCount words) const noexcept {
     const ocram::Words record = kHeaderWords + ocram::Words::carrying(words);
     ocram::Words need{};
-    for (std::size_t i = 0; i < plays.count; ++i)
+    for (std::size_t i = 0; i < plays_(sel).count; ++i)
         need = need + record;
-    return need <= lend_.desc().words();
+    return need;
 }
 
 OcramFrameLane::Plays OcramFrameLane::plays_(proto::LinkSel sel) const noexcept {

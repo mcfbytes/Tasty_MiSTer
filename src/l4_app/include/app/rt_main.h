@@ -160,6 +160,8 @@ public:
         infra::OptRef<reactor::RoundTimer> timer{};
 
         infra::OptRef<xthread::CoalescedKick<SeatTag::Input, SeatTag::RT>> input_kick{};
+
+        infra::OptRef<xthread::CoalescedKick<SeatTag::Io, SeatTag::RT>> disk_kick{};
         infra::OptRef<CoreFrameCounter> frames{};
         infra::OptRef<launcher::ScanoutRelay> scanout{};
         std::optional<ReplayEnds> replay{};
@@ -176,6 +178,7 @@ public:
           osd_(wiring.osd),
           timer_(wiring.timer),
           input_kick_(wiring.input_kick),
+          disk_kick_(wiring.disk_kick),
           park_(exec),
           replay_(std::move(wiring.replay)),
           frames_(wiring.frames),
@@ -276,6 +279,8 @@ private:
 
     [[nodiscard]] bool transfer_holds_() const noexcept;
 
+    [[nodiscard]] bool ring_may_fill_() const noexcept;
+
     [[nodiscard]] reactor::Executive& exec_() noexcept { return park_.exec(); }
 
     infra::OptRef<LinkSession> session_{};
@@ -286,6 +291,7 @@ private:
     infra::OptRef<reactor::RoundTimer> timer_{};
 
     infra::OptRef<xthread::CoalescedKick<SeatTag::Input, SeatTag::RT>> input_kick_{};
+    infra::OptRef<xthread::CoalescedKick<SeatTag::Io, SeatTag::RT>> disk_kick_{};
     RtPark park_;
     std::optional<Wiring::ReplayEnds> replay_{};
     infra::OptRef<CoreFrameCounter> frames_{};

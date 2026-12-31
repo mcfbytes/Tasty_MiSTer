@@ -5,6 +5,7 @@
 #include <ctime>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "app/capture/rec_control.h"
 #include "app/capture/rec_write_status.h"
@@ -39,8 +40,8 @@ public:
         std::string_view root = kRoot;
     };
 
-    explicit RecorderControl(const Wiring& w) noexcept
-        : w_(w),
+    explicit RecorderControl(Wiring w) noexcept
+        : w_(std::move(w)),
           requests_(w_.control ? w_.control->owner() : Chan::Owner{}) {}
 
     RecorderControl(const RecorderControl&) = delete;

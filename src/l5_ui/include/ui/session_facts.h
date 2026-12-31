@@ -42,6 +42,8 @@ struct SessionFacts {
 
     [[nodiscard]] bool front_end_live() const noexcept { return front_end && !departed; }
 
+    [[nodiscard]] bool offers_scripts() const noexcept { return !core_loaded; }
+
     [[nodiscard]] bool shows_hd_switch() const noexcept {
         return hd_switchable && tree == OsdTree::Classic;
     }

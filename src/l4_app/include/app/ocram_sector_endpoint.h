@@ -53,7 +53,7 @@ public:
         infra::OptRef<OcramEventRelay> events{};
     };
 
-    explicit OcramSectorEndpoint(const Wiring& w) noexcept;
+    explicit OcramSectorEndpoint(Wiring w) noexcept;
 
     void serve(
         svc::disc::DiscReadService& discs,
@@ -155,8 +155,8 @@ private:
 
     void lose_() noexcept;
 
-    Wiring w_;
     DiscFrameSource source_;
+    Wiring w_;
     SaveSlotBlocks blocks_;
     std::optional<Writer> sector_{};
     std::optional<Writer> mount_ring_{};

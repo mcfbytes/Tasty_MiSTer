@@ -182,11 +182,11 @@ bool Executive::take_stop() noexcept {
     return !fault_ || stop_seen_.take(wake_);
 }
 
-void Executive::service_round(IWireToken& wire) noexcept {
+void Executive::service_round(IWireToken& wire, OffTick off_tick) noexcept {
     if (round_timer_)
         round_timer_->mark(RoundSegment::Steps, timer_ns(os::steady_now()));
     if (!bound_in_round_)
-        service_round(swept_, wire);
+        sweep_rows_(swept_, off_tick, wire);
 }
 
 void Executive::end_round(RoundTail tail) noexcept {
@@ -214,6 +214,7 @@ void Executive::settle() noexcept {
 }
 
 static_assert(kTickNs == 1'000'000);
+constexpr std::chrono::nanoseconds kOneTick{kTickNs};
 
 void Executive::service_on_caller(IWireToken& wire) noexcept {
 
@@ -224,11 +225,11 @@ void Executive::service_on_caller(IWireToken& wire) noexcept {
 
     t_wake_ = os::steady_now();
     if (!bound_in_round_)
-        service_round(true, wire);
+        sweep_rows_(true, OffTick::Rest, wire);
     bound_in_round_ = false;
 }
 
-void Executive::service_round(bool swept, IWireToken& wire) {
+void Executive::sweep_rows_(bool swept, OffTick off_tick, IWireToken& wire) {
 
     for (ServiceSlot row{}; row < services_.live_end(); row = row.next()) {
         const BoundRow& s = services_[row];
@@ -236,6 +237,8 @@ void Executive::service_round(bool swept, IWireToken& wire) {
         if (s.period() == kEveryRound) {
             run_service(row, RoundSegment::RowSwept, wire);
         } else if (swept && tick_count_ >= state.next_due) {
+            run_service(row, RoundSegment::RowSwept, wire);
+        } else if (off_tick == OffTick::Serve && s.period() == kOneTick) {
             run_service(row, RoundSegment::RowSwept, wire);
         }
     }

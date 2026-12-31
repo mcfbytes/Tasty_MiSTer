@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 #include "app/fb_tenancy.h"
 #include "app/hd/hd_flip_slot.h"
@@ -49,7 +50,7 @@ public:
         ConsoleCursor cursor = ConsoleCursor::Restored;
     };
 
-    explicit HdOsdScreen(const Wiring& w) noexcept : w_(w) {}
+    explicit HdOsdScreen(Wiring w) noexcept : w_(std::move(w)) {}
 
     HdOsdScreen(const HdOsdScreen&) = delete;
     HdOsdScreen& operator=(const HdOsdScreen&) = delete;

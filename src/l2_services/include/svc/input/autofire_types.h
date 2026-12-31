@@ -4,6 +4,7 @@
 #include <compare>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 
 namespace mister::svc::input {
 
@@ -15,6 +16,11 @@ struct AutofirePattern {
     friend constexpr bool operator==(AutofirePattern, AutofirePattern) = default;
 };
 
+static_assert(
+    std::is_same_v<decltype(AutofirePattern::v), std::uint64_t>,
+    "the frame bounds below and in autofire_rules.h count a uint64_t's bits"
+);
+
 struct HeldFrames {
     std::uint64_t v = 0;
     using affine_count = HeldFrames;
@@ -24,8 +30,7 @@ struct HeldFrames {
     }
 
     [[nodiscard]] constexpr AutofirePattern only_frame() const noexcept {
-        constexpr std::uint64_t
-            kPatternFrames = std::numeric_limits<decltype(AutofirePattern::v)>::digits;
+        constexpr std::uint64_t kPatternFrames = std::numeric_limits<std::uint64_t>::digits;
         return AutofirePattern{v < kPatternFrames ? std::uint64_t{1} << v : std::uint64_t{}};
     }
 

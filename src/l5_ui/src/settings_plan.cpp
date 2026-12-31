@@ -60,6 +60,7 @@
 #include "ui/settings/status_setting_rows.h"
 #include "ui/settings/system_report_row.h"
 #include "ui/status_port.h"
+#include "ui/still_running.h"
 #include "ui/transition.h"
 
 namespace mister::ui {
@@ -336,7 +337,8 @@ Transition SettingGroupRow::select(const RowCx&) {
 SettingsState::SettingsState(const HdPlanInputs& in, const SettingQuery& query)
     : query_(query),
       scripts_entry_(in.at.ctx.session),
-      core_running_(in.at.ctx.session.core_loaded) {
+      core_running_(in.at.ctx.session.core_loaded),
+      offers_scripts_(in.at.ctx.session.offers_scripts()) {
     TASTY_SEAT_BODY(SettingsState);
 }
 
@@ -387,6 +389,8 @@ bool SettingsState::open(Gate gate) const noexcept {
             return can_reload_;
         case Gate::Kind::CoreRunning:
             return core_running_;
+        case Gate::Kind::OffersScripts:
+            return offers_scripts_;
         case Gate::Kind::CoreSets:
             return core_sets_[infra::ordinal(gate.id)];
     }
@@ -469,7 +473,10 @@ void SettingsPlan::add_verb_(const SettingLayoutRow& r, PageCall& at) {
     TASTY_SEAT_BODY(SettingsPlan);
     switch (r.verb) {
         case SettingVerb::Scripts:
-            list_.add(std::make_unique<State::ScriptsVerbRow>(r.label));
+            add_gated_(
+                std::make_unique<State::ScriptsVerbRow>(r.label),
+                State::Gate{.kind = State::Gate::Kind::OffersScripts}
+            );
             break;
         case SettingVerb::Reboot:
             state_.asks_ = true;
@@ -843,6 +850,7 @@ void SettingsPlan::refresh(PageCall& at) {
     TASTY_SEAT_BODY(SettingsPlan);
     state_.scripts_entry_.on_facts(at.ctx.session);
     state_.core_running_ = at.ctx.session.core_loaded;
+    state_.offers_scripts_ = at.ctx.session.offers_scripts();
     state_.in_game_ = at.ctx.session.core_loaded && !at.ctx.session.front_end;
     state_.can_reload_ = state_.reload_known_(at.view());
     state_.read_overrides_(at);
@@ -1323,7 +1331,14 @@ Transition SettingsState::NoteRow::select(SettingsState& s, const RowCx& cx) {
         return Transition::close_all();
     }
     if (verb_ == SettingVerb::LinuxConsole && s.can_open_console_(cx.at.view())) {
-        return cx.at.ctx.launches.script->open(PageId::FbTerminal, ScriptRequest::linux_console());
+        const ScriptRequest shell = ScriptRequest::linux_console();
+
+        if (const std::optional<Transition>
+                said = StillRunningNotice{.path = shell.argv0(), .place = NoticePlace::Over}.open(
+                    cx.at
+                ))
+            return *said;
+        return cx.at.ctx.launches.script->open(PageId::FbTerminal, shell);
     }
     return Transition{};
 }

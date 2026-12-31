@@ -94,6 +94,8 @@ Transition ConfirmPage::handle(const UiEvent& ev, PageCall& at) {
                 answer_->choice = sel_;
             return Transition{};
         }
+        if (spec_.unasked == Unasked::ShowConsole)
+            return cancel ? Transition::pop() : Transition::replace(PageId::FbTerminal);
         return spec_.unasked == Unasked::CloseAll ? Transition::close_all() : Transition::leave();
     }
 

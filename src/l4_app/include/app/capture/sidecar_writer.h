@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 #include "app/capture/rec_write_status.h"
 #include "app/capture/sidecar_msg.h"
@@ -31,7 +32,7 @@ public:
                                            "frame\thash\twidth\theight\tsegment\t"
                                            "avi_frame\n";
 
-    explicit SidecarWriter(const Wiring& w) noexcept : w_(w) {}
+    explicit SidecarWriter(Wiring w) noexcept : w_(std::move(w)) {}
 
     ~SidecarWriter() { unmap_(); }
 

@@ -25,7 +25,7 @@ public:
         InfoSink& info;
     };
 
-    explicit CdSaveNotices(const Wiring& wiring) noexcept;
+    explicit CdSaveNotices(Wiring wiring) noexcept;
 
     void serve() noexcept override;
 

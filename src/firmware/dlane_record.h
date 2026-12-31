@@ -35,6 +35,7 @@ constexpr void to_json(infra::JsonOut& o, const DlaneView& v) noexcept {
     o.field("stray", v.lane.strays);
     o.field("cut", v.lane.cut);
     o.field("lost", v.lane.lost);
+    o.field("lidle", v.lane.left_idle);
     o.field("stuck", v.lane.stuck);
     o.field("rev", v.lane.revoked);
     o.field("refus", v.lane.bind_refusals);

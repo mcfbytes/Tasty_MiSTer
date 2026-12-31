@@ -15,6 +15,7 @@
 #include "ui/page_context.h"
 #include "ui/page_launches.h"
 #include "ui/settings/help_docs_row.h"
+#include "ui/still_running.h"
 
 namespace mister::ui {
 
@@ -100,6 +101,9 @@ Transition DocsEntry::show(std::string_view path, PageCall& at) {
     std::string file = path.starts_with('/')
         ? std::string{path}
         : std::string{at.ctx.storage->root_path()} + "/" + std::string{path};
+    if (const std::optional<Transition>
+            said = StillRunningNotice{.path = file, .place = NoticePlace::Over}.open(at))
+        return *said;
     return launches.document->open(PageId::FbTerminal, DocumentRequest{std::move(file)});
 }
 

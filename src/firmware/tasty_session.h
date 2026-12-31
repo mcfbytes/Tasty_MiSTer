@@ -130,7 +130,7 @@ public:
         const xthread::Telemetry<std::uint8_t, SeatTag::Main>& direct_video_ini;
     };
 
-    TastySession(const Wiring& w, const TastyArgs& args, const Run& run) noexcept;
+    TastySession(Wiring w, const TastyArgs& args, const Run& run) noexcept;
     void serve() noexcept override;
 
 private:
@@ -191,10 +191,10 @@ private:
 
     [[nodiscard]] std::optional<std::uint8_t> direct_video_resolved_() const noexcept;
 
+    svc::CardWriter card_;
     Wiring w_;
     TastyArgs args_;
     const Run& run_;
-    svc::CardWriter card_;
     os::MonotonicClock clock_{};
     TastySplash splash_{};
     Stage stage_ = Stage::HideOsd;

@@ -10,7 +10,7 @@
 #include "infra/seat.h"
 #include "ui/ask_id.h"
 #include "ui/browser_entry.h"
-#include "ui/text_entry_result.h"
+#include "ui/secret_entry.h"
 #include "ui/transition.h"
 #include "ui/types.h"
 
@@ -35,13 +35,8 @@ public:
     TextAnswer& operator=(const TextAnswer&) = delete;
     TextAnswer& operator=(TextAnswer&&) = delete;
 
-    ~TextAnswer() {
-        if (entered)
-            scrub(*entered);
-    }
-
     AskId ask;
-    std::optional<TextEntryResult> entered{};
+    SecretEntry entered{};
 };
 
 struct BrowseAnswer {

@@ -10,6 +10,7 @@
 #include "app/hd/hd_px.h"
 #include "app/hd/hd_reading.h"
 #include "app/hd/icon_edge.h"
+#include "app/hd/pixel_em.h"
 #include "app/output_size.h"
 #include "infra/percent.h"
 
@@ -159,10 +160,10 @@ struct HdMetrics {
     return m;
 }
 
-[[nodiscard]] constexpr HdMetrics hd_snap_type(HdMetrics m, std::uint8_t em) noexcept {
-    if (em == 0)
+[[nodiscard]] constexpr HdMetrics hd_snap_type(HdMetrics m, PixelEm em) noexcept {
+    if (em.is_vector())
         return m;
-    const HdPx e = HdPx::of(em);
+    const HdPx e = em.smallest_type();
     constexpr Ratio kBodyRow{.num = Ratio::Term::of(3), .den = Ratio::Term::of(4)};
     const HdPx body_up = m.font_body.up_to_multiple(e);
     const HdPx body_fits = m.row_h.scaled_down(kBodyRow).down_to_multiple(e);
@@ -175,13 +176,13 @@ struct HdMetrics {
     return m;
 }
 
-[[nodiscard]] constexpr HdPx hd_art_pixel(const HdMetrics& snapped, std::uint8_t em) noexcept {
+[[nodiscard]] constexpr HdPx hd_art_pixel(const HdMetrics& snapped, PixelEm em) noexcept {
     constexpr std::int32_t kBevelThirds = 3;
     constexpr HdPx kOnePixel{1};
-    if (em == 0)
+    if (em.is_vector())
         return kOnePixel;
     const HdPx frame = (snapped.card_pad + snapped.stroke) / kBevelThirds;
-    return std::max(kOnePixel, std::min(snapped.font_body / std::int32_t{em}, frame));
+    return std::max(kOnePixel, std::min(em.font_pixel_at(snapped.font_body), frame));
 }
 
 }

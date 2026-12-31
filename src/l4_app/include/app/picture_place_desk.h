@@ -48,7 +48,7 @@ public:
         std::string_view shared_folder{};
     };
 
-    explicit PicturePlaceDesk(Wiring w) noexcept : w_(w) {}
+    explicit PicturePlaceDesk(Wiring w) noexcept : w_(std::move(w)) {}
 
     PicturePlaceDesk(const PicturePlaceDesk&) = delete;
     PicturePlaceDesk& operator=(const PicturePlaceDesk&) = delete;

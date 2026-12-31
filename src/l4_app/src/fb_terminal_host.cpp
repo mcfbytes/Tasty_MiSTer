@@ -8,12 +8,15 @@
 #include <utility>
 #include <vector>
 
+#include "app/video_wire.h"
 #include "infra/error.h"
 #include "infra/prelude.h"
 #include "os/file_create.h"
 #include "os/write_all.h"
 
 namespace mister::app {
+
+static_assert(FbTerminalHost::kResumeSettle > VideoWire::kSettleBound + os::kVtSettle);
 
 FbTerminalHost::FbTerminalHost(Wiring w) noexcept : w_(static_cast<Wiring&&>(w)) {}
 
@@ -56,8 +59,32 @@ Ex<void> FbTerminalHost::launch(const TerminalScript& script) noexcept {
         return std::unexpected(asked.error());
     }
     settle_by_ = os::Deadline::in(w_.clock, os::kVtSettle);
+    raise_owed_ = false;
+    spawn_owed_ = true;
+    last_path_ = script.path();
     phase_ = TerminalPhase::Starting;
     return {};
+}
+
+bool FbTerminalHost::left_running() noexcept {
+    TASTY_SEAT_BODY(FbTerminalHost);
+    reap_();
+    return phase_ == TerminalPhase::Detached;
+}
+
+void FbTerminalHost::resume() noexcept {
+    TASTY_SEAT_BODY(FbTerminalHost);
+    if (phase_ != TerminalPhase::Detached)
+        return;
+
+    if (lease_ && !w_.fb.holds(*lease_))
+        lease_.reset();
+    raise_owed_ = true;
+
+    missed_ = true;
+    settle_by_ = os::Deadline::in(w_.clock, kResumeSettle);
+    spawn_owed_ = false;
+    phase_ = TerminalPhase::Starting;
 }
 
 void FbTerminalHost::spawn_() noexcept {
@@ -120,38 +147,67 @@ void FbTerminalHost::retry_drop_() noexcept {
 }
 
 void FbTerminalHost::reraise_() noexcept {
-    if (auto lease = w_.fb.raise(FbTenant::Terminal); lease)
-        lease_ = *lease;
+    auto lease = w_.fb.raise(FbTenant::Terminal);
+    if (!lease)
+        return;
+    lease_ = *lease;
+    drop_owed_ = false;
+    raise_owed_ = false;
 }
 
-void FbTerminalHost::serve() noexcept {
-    TASTY_SEAT_BODY(FbTerminalHost);
-    retry_drop_();
-    reap_();
-    if (phase_ == TerminalPhase::Starting) {
+bool FbTerminalHost::vt_in_text_() noexcept {
+    return w_.vt_mode.text_mode(kTerminalVt).value_or(true);
+}
 
-        if (lease_ && !w_.fb.holds(*lease_)) {
-            detach();
-            return;
-        }
-        if (w_.vt.active() == kTerminalVt) {
-            spawn_();
-            return;
-        }
-        if (settle_by_.expired(w_.clock)) {
-            drop_lease_();
-            phase_ = TerminalPhase::Failed;
-            return;
-        }
+bool FbTerminalHost::vt_landed_() noexcept {
+    return w_.vt.active() == kTerminalVt && (vt_in_text_() || settle_by_.expired(w_.clock));
+}
 
-        (void)w_.vt.activate(kTerminalVt);
-        return;
-    }
+void FbTerminalHost::settle_() noexcept {
+
     if (lease_ && !w_.fb.holds(*lease_)) {
         detach();
         return;
     }
-    if (lease_ && w_.video_stats.sample().value.applies != applies_seen_) {
+    if (raise_owed_) {
+        applies_seen_ = w_.video_stats.sample().value.applies;
+        reraise_();
+    }
+    if (!raise_owed_ && vt_landed_()) {
+        missed_ = false;
+
+        if (lease_ && vt_in_text_())
+            w_.fb.rewrite_mode(*lease_);
+        if (spawn_owed_)
+            spawn_();
+        else
+            phase_ = child_running() ? TerminalPhase::Running : TerminalPhase::Ended;
+        return;
+    }
+    if (settle_by_.expired(w_.clock)) {
+        detach();
+        if (spawn_owed_)
+            phase_ = TerminalPhase::Failed;
+        return;
+    }
+
+    (void)w_.vt.activate(kTerminalVt);
+}
+
+void FbTerminalHost::serve() noexcept {
+    TASTY_SEAT_BODY(FbTerminalHost);
+    reap_();
+    if (phase_ == TerminalPhase::Starting) {
+        settle_();
+        return;
+    }
+    retry_drop_();
+    if (lease_ && !w_.fb.holds(*lease_)) {
+        detach();
+        return;
+    }
+
+    if (lease_ && !drop_owed_ && w_.video_stats.sample().value.applies != applies_seen_) {
         applies_seen_ = w_.video_stats.sample().value.applies;
         reraise_();
     }
@@ -166,6 +222,12 @@ void FbTerminalHost::finish() noexcept {
     child_.reset();
     drop_lease_();
     phase_ = TerminalPhase::Idle;
+}
+
+void FbTerminalHost::leave() noexcept {
+    TASTY_SEAT_BODY(FbTerminalHost);
+    detach();
+    missed_ = false;
 }
 
 void FbTerminalHost::detach() noexcept {

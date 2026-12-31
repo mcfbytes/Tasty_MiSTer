@@ -23,15 +23,15 @@ constexpr std::array<ocram::MailboxSlot, 3> kSlots{
 };
 }
 
-OcramSectorEndpoint::OcramSectorEndpoint(const Wiring& w) noexcept
+OcramSectorEndpoint::OcramSectorEndpoint(Wiring w) noexcept
     : Base(w.grant, w.lease, w.route),
-      w_(w),
-      source_({.geometry = w.geometry}) {
+      source_({.geometry = w.geometry}),
+      w_(std::move(w)) {
     for (std::size_t i = 0; i < mounts_.size(); ++i)
         mounts_[i].k = ocram::kMountSlots[i];
-    w.pump.take_slots(*this);
-    if (w.events)
-        w.pump.take_notices(*w.events);
+    w_.pump.take_slots(*this);
+    if (w_.events)
+        w_.pump.take_notices(*w_.events);
 }
 
 void OcramSectorEndpoint::serve(

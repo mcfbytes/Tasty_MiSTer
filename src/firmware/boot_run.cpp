@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <utility>
 
 #include "app/front_end_image.h"
 #include "app/board_ops.h"
@@ -24,7 +25,7 @@
 
 namespace mister::fw {
 
-BootRun::BootRun(const Wiring& wiring) noexcept : wiring_(wiring) {}
+BootRun::BootRun(Wiring wiring) noexcept : wiring_(std::move(wiring)) {}
 
 ProcessStandup::Exit BootRun::run(hal::LinkStanding standing) {
     const SessionMode& mode = wiring_.mode;

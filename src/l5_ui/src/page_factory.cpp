@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "app/docs_folders.h"
+#include "app/fb_terminal_host.h"
 #include "app/hd/hd_presence.h"
 #include "app/identity_latch.h"
 #include "app/session_identity.h"
@@ -272,15 +273,18 @@ std::unique_ptr<Page> PageFactory::build_fb_terminal_(
                                                                         ->take())
             return std::make_unique<FbTerminalPage>(*document, at.ctx.terminal);
 
-    if (!at.ctx.launches.script)
+    std::optional<ScriptLaunch::Request> armed{};
+    if (at.ctx.launches.script)
+        armed = at.ctx.launches.script->take();
+    if (armed)
+        return std::make_unique<FbTerminalPage>(
+            static_cast<ScriptLaunch::Request&&>(*armed),
+            at.ctx.terminal
+        );
+
+    if (!at.ctx.terminal)
         return nullptr;
-    std::optional<ScriptLaunch::Request> armed = at.ctx.launches.script->take();
-    if (!armed)
-        return nullptr;
-    return std::make_unique<FbTerminalPage>(
-        static_cast<ScriptLaunch::Request&&>(*armed),
-        at.ctx.terminal
-    );
+    return std::make_unique<FbTerminalPage>(at.ctx.terminal);
 }
 
 std::unique_ptr<Page> PageFactory::build_cheats_(

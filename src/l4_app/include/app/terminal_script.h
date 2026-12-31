@@ -30,9 +30,14 @@ public:
 
     [[nodiscard]] std::string_view text() const noexcept { return text_; }
 
-private:
-    explicit TerminalScript(std::string text) noexcept : text_(std::move(text)) {}
+    [[nodiscard]] std::string_view path() const noexcept { return path_; }
 
+private:
+    TerminalScript(std::string_view path, std::string text) noexcept
+        : path_(path),
+          text_(std::move(text)) {}
+
+    std::string path_;
     std::string text_;
 };
 
@@ -86,7 +91,7 @@ inline TerminalScript TerminalScript::for_document(
     text.append("\nEXITSTATUS=$?\n");
     text.append("echo \"Press any key to continue\"\n");
     text.append("exit $EXITSTATUS\n");
-    return TerminalScript{std::move(text)};
+    return TerminalScript{path, std::move(text)};
 }
 
 inline TerminalScript TerminalScript::for_user_script(
@@ -103,7 +108,7 @@ inline TerminalScript TerminalScript::for_user_script(
     text.append(")\"\n");
     text.append(detail::single_quoted(path));
     text.append("\necho \"Press any key to continue\"\n");
-    return TerminalScript{std::move(text)};
+    return TerminalScript{path, std::move(text)};
 }
 
 }

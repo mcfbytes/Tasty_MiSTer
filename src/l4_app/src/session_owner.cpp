@@ -721,9 +721,14 @@ void SessionOwner::swap_launcher_() {
     if (rebooting_()) {
         refuse_rebooting_(phase::Stimulus::LoadCore);
     } else {
+        const CorrelationTag replaced = switch_.pending_tag();
         const CoreSwitch::Asked asked = ask_switch_(*req, kUncaused);
-        if (asked == CoreSwitch::Asked::Yes)
+        if (asked == CoreSwitch::Asked::Yes) {
             minted_(phase::Stimulus::LoadCore);
+
+            if (replaced != kUncaused && switch_.pending_tag() != replaced)
+                publish_refusal(UiRequest::Kind::LoadCore, Errc::cancelled, replaced);
+        }
         tell_refused_ask_(*req, asked);
     }
 }

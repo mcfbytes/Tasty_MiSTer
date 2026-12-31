@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "proto/block_dir.h"
 #include "proto/types.h"
 
 namespace mister::proto {
@@ -12,6 +13,10 @@ struct SdStat {
     SlotIndex slot{};
     bool wr = false;
     bool rd = false;
+
+    [[nodiscard]] constexpr BlockDir dir() const noexcept {
+        return wr ? BlockDir::Write : BlockDir::Read;
+    }
 
     [[nodiscard]] constexpr bool is_one_block() const noexcept {
         return block_count == BlockCount{1u};

@@ -6,10 +6,12 @@
 #include <concepts>
 #include <cstdint>
 
+#include "app/hd/icon_edge.h"
 #include "app/output_pixels.h"
 #include "app/ratio.h"
 #include "app/types.h"
 #include "infra/affine.h"
+#include "infra/byte_count.h"
 
 namespace mister::app::hd {
 
@@ -32,6 +34,8 @@ struct HdPx {
     [[nodiscard]] static constexpr HdPx of(OutputPixels n) noexcept {
         return HdPx{n.count<std::int32_t>()};
     }
+
+    [[nodiscard]] static constexpr HdPx of(IconEdge n) noexcept { return HdPx{n.v}; }
 
     [[nodiscard]] static constexpr HdPx spanning(RowExtent rows) noexcept {
         return HdPx{rows.over(0)};
@@ -75,6 +79,10 @@ struct HdPx {
 
     [[nodiscard]] constexpr HdPx down_to_multiple(HdPx grid) const noexcept {
         return HdPx{std::max<std::int32_t>(1, v / grid.v) * grid.v};
+    }
+
+    [[nodiscard]] constexpr infra::ByteCount letters(HdPx em, Ratio per_em) const noexcept {
+        return infra::ByteCount::of(static_cast<std::uint64_t>(scaled_down(per_em).v / em.v));
     }
 
     [[nodiscard]] constexpr float as_length() const noexcept { return static_cast<float>(v); }

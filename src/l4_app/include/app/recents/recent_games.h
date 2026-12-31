@@ -45,16 +45,30 @@ public:
         }
     };
 
+    class RunningImage {
+    public:
+        RunningImage(std::string_view core_image, const svc::Vfs& files);
+
+        [[nodiscard]] std::string_view view() const noexcept { return text_; }
+
+    private:
+        std::string text_;
+    };
+
     struct Record {
         std::string core;
         std::string core_image;
-        std::string rbf;
         std::string path;
         std::string title;
         proto::FileRowId row;
         bool session = false;
+        bool any_build = false;
 
         XmlKind load = XmlKind::Rbf;
+
+        [[nodiscard]] bool played_in(const RunningImage& running) const;
+
+        [[nodiscard]] std::string rbf_text() const;
     };
 
     static constexpr std::size_t kFiles = 32;
@@ -71,6 +85,13 @@ public:
     void update(
         const svc::Vfs& files,
         RecentsStore& recents,
+        const Played& session,
+        infra::OptRef<const os::IClock> clock = {},
+        std::span<const PlayedHistory::Record> played = {}
+    );
+
+    void relist(
+        const svc::Vfs& files,
         const Played& session,
         infra::OptRef<const os::IClock> clock = {},
         std::span<const PlayedHistory::Record> played = {}
@@ -108,6 +129,8 @@ private:
     struct CoreName {
         std::string stem;
         std::string image;
+
+        [[nodiscard]] bool loses_to(const CoreName& other) const noexcept;
     };
 
     [[nodiscard]] static std::vector<CoreName> scan_cores_(const svc::Vfs& files);
@@ -136,7 +159,5 @@ private:
 inline constexpr std::string_view kManifestCore = "Arcade";
 
 [[nodiscard]] std::string recent_core_name(std::string_view path_or_name);
-
-[[nodiscard]] std::string recent_rbf_prefix(std::string_view core_image);
 
 }

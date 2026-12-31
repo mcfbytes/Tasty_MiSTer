@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 #include "svc/types.h"
 #include "app/file_intern.h"
@@ -148,11 +149,11 @@ private:
         proto::WideIoIndex wire_index,
         FileTxStamp stamp,
         std::unique_ptr<cores::ILoader> loader,
-        const cores::TransferRow& row
+        cores::TransferRow row
     )
         : file_(std::move(file)),
           loader_(std::move(loader)),
-          row_(row),
+          row_(std::move(row)),
           total_(total),
           key_(total.file_word<std::uint64_t>()),
           wire_index_(wire_index),

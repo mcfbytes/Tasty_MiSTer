@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "app/core_scope.h"
 #include "app/mt32_link.h"
@@ -34,7 +35,7 @@ public:
         const os::IClock& clock;
     };
 
-    explicit Mt32UsbDesk(const Wiring& w) noexcept : w_(w) {}
+    explicit Mt32UsbDesk(Wiring w) noexcept : w_(std::move(w)) {}
 
     void serve() noexcept override;
 

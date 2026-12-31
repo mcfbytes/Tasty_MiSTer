@@ -48,6 +48,7 @@ add_library(mister_ui STATIC
   src/usb_wait_page.cpp
   src/storage_check_page.cpp
   src/missing_tool.cpp
+  src/still_running.cpp
   src/bootcore_page.cpp
   src/joymap_page.cpp
   src/key_decoder.cpp
@@ -136,6 +137,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/key_grid.h
   ui/key_grid_layer.h
   ui/keyboard_text.h
+  ui/secret_entry.h
   ui/shift_state.h
   ui/source_revision.h
   ui/text_entry_host.h
@@ -228,6 +230,7 @@ tasty_add_header_checks(tasty_ui_header_checks LIB mister_ui HEADERS
   ui/usb_wait_page.h
   ui/storage_check_page.h
   ui/missing_tool.h
+  ui/still_running.h
   ui/bootcore_page.h
   ui/ini_list_page.h
   ui/mt32_usb_page.h

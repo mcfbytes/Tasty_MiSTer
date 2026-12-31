@@ -73,6 +73,8 @@ struct HdAboutState final : public HdPlanState {
 
     Transition open_licences_(PageCall& at);
     ScriptsEntry scripts_entry_;
+
+    bool offers_scripts_;
     AboutFacts shown_{};
     infra::Tally refusals_{};
 };

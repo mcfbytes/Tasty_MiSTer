@@ -101,11 +101,11 @@ template <class Text>
 
 }
 
-TastySession::TastySession(const Wiring& w, const TastyArgs& args, const Run& run) noexcept
-    : w_(w),
+TastySession::TastySession(Wiring w, const TastyArgs& args, const Run& run) noexcept
+    : card_(w.vfs),
+      w_(std::move(w)),
       args_(args),
-      run_(run),
-      card_(w.vfs) {
+      run_(run) {
     if (!args_.core.empty())
         (void)core_path_.assign(args_.core.view());
     std::string menu = std::string(w_.vfs.root_path()) + "/" + kMenuRbfName;

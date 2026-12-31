@@ -103,7 +103,9 @@ auto HdAboutPlan::about_of(const SystemFacts& facts, const PageView& at) const -
     };
 }
 
-HdAboutState::HdAboutState(const SessionFacts& session) : scripts_entry_(session) {
+HdAboutState::HdAboutState(const SessionFacts& session)
+    : scripts_entry_(session),
+      offers_scripts_(session.offers_scripts()) {
     TASTY_SEAT_BODY(HdAboutState);
 }
 
@@ -125,7 +127,8 @@ void HdAboutPlan::build_() {
     value_row(kKernelLabel, state_.shown_.kernel);
     value_row(kRealTimeLabel, state_.shown_.real_time);
     value_row(kStorageLabel, state_.shown_.storage);
-    list_.add(std::make_unique<HdAboutState::SoftwareRow>()).help = kSoftwareHelp;
+    if (state_.offers_scripts_)
+        list_.add(std::make_unique<HdAboutState::SoftwareRow>()).help = kSoftwareHelp;
     list_.add(std::make_unique<HdHeaderRow>(kLicencesLabel));
     for (const HdAboutState::Credit& credit : kCredits)
         list_.add(std::make_unique<HdAboutState::LicenceRow>(credit)).help = kLicenceHelp;

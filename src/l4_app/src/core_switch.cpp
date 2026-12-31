@@ -113,8 +113,11 @@ void CoreSwitch::tear_down(
     OwnerIo& io
 ) noexcept {
     TASTY_SEAT_BODY(CoreSwitch);
+
+    const bool rerun = tag == kUncaused && req.path == pending_.path;
+    if (!rerun)
+        pending_tag_ = tag;
     pending_ = req;
-    pending_tag_ = tag;
 
     const bool replaces = !req.path.empty() && !gate.fabric_unconfigured;
     order_teardown(replaces ? gate.picture : proto::LinkOp::TeardownPicture::Leave, io);

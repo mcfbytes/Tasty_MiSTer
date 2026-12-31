@@ -51,7 +51,8 @@ inline constexpr auto kDiskProtocols = std::to_array<DiskProtocolRow>({
                   .with(DiskUnit{2})
                   .with(DiskUnit{3})
                   .with(DiskUnit{4})
-                  .with(DiskUnit{5})},
+                  .with(DiskUnit{5}),
+     .lane = DiskLaneAct{.needs = LaneNeeds{}.with(LaneNeed::IdeFrames), .joins = true}},
     {.protocol = DiskProtocol::AmigaFloppy,
      .units = DiskUnits{}.with(DiskUnit{0}).with(DiskUnit{1}).with(DiskUnit{2}).with(DiskUnit{3}),
      .select = LinkSel::Fpga,
@@ -59,10 +60,14 @@ inline constexpr auto kDiskProtocols = std::to_array<DiskProtocolRow>({
      .lane = DiskLaneAct{.opcode = word(UioOp::FloppyTrack)}},
     {.protocol = DiskProtocol::Ide,
      .units = DiskUnits{}.with(DiskUnit{0}).with(DiskUnit{1}).with(DiskUnit{2}).with(DiskUnit{3}),
-     .lane = DiskLaneAct{.captures = true}},
+     .lane =
+         DiskLaneAct{
+             .needs = LaneNeeds{}.with(LaneNeed::RequestWord).with(LaneNeed::IdeFrames),
+             .captures = true
+         }},
     {.protocol = DiskProtocol::AmigaCd,
      .units = DiskUnits{}.with(DiskUnit{0}).with(DiskUnit{1}),
-     .lane = DiskLaneAct{.needs = LaneNeed::LongFrame},
+     .lane = DiskLaneAct{.needs = LaneNeeds{}.with(LaneNeed::LongFrame)},
      .wide = true,
      .keeps = true},
 });
@@ -86,9 +91,18 @@ consteval bool disk_protocol_rows_name_each_label_once() {
         if (lane && !lane->opcode && kDiskProtocols[i].status_reads != ReplyCount{})
             return false;
 
-        if (lane && (lane->needs == LaneNeed::LongFrame) != kDiskProtocols[i].wide)
+        if (lane && lane->needs.empty())
             return false;
-        if (lane && lane->opcode && lane->needs != LaneNeed::RequestWord)
+
+        if (lane && lane->needs.contains(LaneNeed::LongFrame) != kDiskProtocols[i].wide)
+            return false;
+        if (lane && kDiskProtocols[i].wide && !lane->needs_only(LaneNeed::LongFrame))
+            return false;
+
+        if (lane && lane->opcode && !lane->needs_only(LaneNeed::RequestWord))
+            return false;
+
+        if (lane && lane->joins && lane->opcode)
             return false;
 
         if (lane
@@ -107,8 +121,8 @@ consteval bool disk_protocol_rows_name_each_label_once() {
 static_assert(
     disk_protocol_rows_name_each_label_once(),
     "kDiskProtocols holds one row per DiskProtocol label but None, with its units, no "
-    "more status reads than an address costs, no as-given lane on a status row, and the "
-    "long-frame need on the wide rows' lanes alone"
+    "more status reads than an address costs, no as-given lane on a status row, at "
+    "least one need a lane, and the long-frame need on the wide rows' lanes alone"
 );
 
 inline constexpr DiskProtocolRow kUnservedDiskProtocol{};

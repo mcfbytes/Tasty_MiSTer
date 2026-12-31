@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include "app/hd/backdrop_job.h"
 #include "app/hd/backdrop_sampler.h"
@@ -36,7 +37,7 @@ public:
 
     enum class ReadResult : std::uint8_t { Idle, Scaling, Stuck };
 
-    explicit HdBackdropDriver(const Wiring& w) noexcept : w_(w) {}
+    explicit HdBackdropDriver(Wiring w) noexcept : w_(std::move(w)) {}
 
     HdBackdropDriver(const HdBackdropDriver&) = delete;
     HdBackdropDriver& operator=(const HdBackdropDriver&) = delete;

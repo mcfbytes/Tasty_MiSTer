@@ -38,7 +38,7 @@ public:
         bool awaits_usb;
     };
 
-    explicit BootRun(const Wiring& wiring) noexcept;
+    explicit BootRun(Wiring wiring) noexcept;
 
     [[nodiscard]] ProcessStandup::Exit run(hal::LinkStanding standing);
 

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <optional>
+#include <utility>
 
 #include "api_paths.h"
 #include "app/api/api_slot.h"
@@ -54,7 +55,7 @@ public:
         const os::IClock& clock;
     };
 
-    explicit ApiBlock(const Wiring& w) noexcept : w_(w) {}
+    explicit ApiBlock(Wiring w) noexcept : w_(std::move(w)) {}
 
     ApiBlock(const ApiBlock&) = delete;
     ApiBlock& operator=(const ApiBlock&) = delete;

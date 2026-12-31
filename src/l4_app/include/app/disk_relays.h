@@ -40,15 +40,31 @@ public:
 
     static constexpr proto::FioWordCount kMaxFrameWords = DiskRelay::kMaxFrameWords;
 
-    DiskRelays(xthread::Polled polled, const os::IClock& clock) noexcept
-        : relays_(
-              make_(polled, turns_, clock, std::make_index_sequence<std::tuple_size_v<Relays>>{})
-          ) {}
+    DiskRelays(
+        xthread::Polled polled,
+        const os::IClock& clock,
+        infra::OptRef<DiskRelay::RtKick> rt_kick = {}
+    ) noexcept
+        : relays_(make_(
+              polled,
+              turns_,
+              clock,
+              rt_kick,
+              std::make_index_sequence<std::tuple_size_v<Relays>>{}
+          )) {}
 
-    DiskRelays(xthread::WakeRef<SeatTag::Io> io_wake, const os::IClock& clock) noexcept
-        : relays_(
-              make_(io_wake, turns_, clock, std::make_index_sequence<std::tuple_size_v<Relays>>{})
-          ) {}
+    DiskRelays(
+        xthread::WakeRef<SeatTag::Io> io_wake,
+        const os::IClock& clock,
+        infra::OptRef<DiskRelay::RtKick> rt_kick = {}
+    ) noexcept
+        : relays_(make_(
+              io_wake,
+              turns_,
+              clock,
+              rt_kick,
+              std::make_index_sequence<std::tuple_size_v<Relays>>{}
+          )) {}
 
     void seal_boot_pump() noexcept { sealed_ = true; }
 
@@ -61,6 +77,10 @@ public:
         infra::OptRef<DiskWordSet> words = {}
     ) noexcept;
 
+    void follow() noexcept;
+
+    void see_played(os::RawMonotonicClock::time_point round_at) noexcept;
+
     void bind_frames(infra::OptRef<proto::link::FrameRoute> frames) noexcept;
 
     DiskAttachSeq detach() noexcept;
@@ -68,6 +88,8 @@ public:
     [[nodiscard]] bool settle_attach(DiskAttachSeq order) noexcept;
 
     [[nodiscard]] proto::FioWordCount take_round_words() noexcept;
+
+    [[nodiscard]] bool answer_home() const noexcept;
 
     [[nodiscard]] bool order_leaving() noexcept;
 
@@ -91,9 +113,10 @@ private:
         Wake& wake,
         DiskTurns& turns,
         const os::IClock& clock,
+        infra::OptRef<DiskRelay::RtKick> rt_kick,
         std::index_sequence<I...>
     ) noexcept {
-        return Relays{DiskRelay{wake, proto::kDiskProtocols[I], turns, clock}...};
+        return Relays{DiskRelay{wake, proto::kDiskProtocols[I], turns, clock, rt_kick}...};
     }
 
     bool sealed_ = false;

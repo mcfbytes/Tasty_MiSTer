@@ -35,7 +35,7 @@ public:
         ApiNoticeLane& notices;
     };
 
-    explicit ApiTopics(const Sources& from) noexcept;
+    explicit ApiTopics(Sources from) noexcept;
 
     [[nodiscard]] ApiTopicSet refresh() noexcept;
 

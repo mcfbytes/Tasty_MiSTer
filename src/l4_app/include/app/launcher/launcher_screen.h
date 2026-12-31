@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include "app/fb_tenancy.h"
 #include "app/launcher/launcher_fb_ack.h"
@@ -37,7 +38,7 @@ public:
         IOsdClose& osd;
     };
 
-    explicit LauncherScreen(const Wiring& w) noexcept : w_(w) {}
+    explicit LauncherScreen(Wiring w) noexcept : w_(std::move(w)) {}
 
     LauncherScreen(const LauncherScreen&) = delete;
     LauncherScreen& operator=(const LauncherScreen&) = delete;

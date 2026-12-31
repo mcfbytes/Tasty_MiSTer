@@ -49,6 +49,20 @@ void DiskRelays::bind_frames(infra::OptRef<proto::link::FrameRoute> frames) noex
         relay.bind_frames(frames);
 }
 
+void DiskRelays::see_played(os::RawMonotonicClock::time_point round_at) noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
+    for (DiskRelay& relay : relays_)
+        relay.see_played(round_at);
+}
+
+void DiskRelays::follow() noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
+    for (DiskRelay& relay : relays_) {
+        if (turns_.dealt(relay.protocol()))
+            relay.follow_rt();
+    }
+}
+
 DiskAttachSeq DiskRelays::detach() noexcept {
     TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
     order_ = order_.next();
@@ -73,6 +87,15 @@ proto::FioWordCount DiskRelays::take_round_words() noexcept {
         wrote += relay.take_round_words();
     turns_.close_round();
     return wrote;
+}
+
+bool DiskRelays::answer_home() const noexcept {
+    TASTY_SEAT_BODY_MEDIATOR(DiskRelays, A);
+    for (const DiskRelay& relay : relays_) {
+        if (turns_.dealt(relay.protocol()) && relay.answer_home())
+            return true;
+    }
+    return false;
 }
 
 bool DiskRelays::order_leaving() noexcept {

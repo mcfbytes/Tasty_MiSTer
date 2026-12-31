@@ -66,9 +66,11 @@ MenuBlock::MenuBlock(
       },
       hps_fb_{parts.wires.scanout, parts.wires.output, framebuffer_region(plat.regions)},
       ui_vt_switch_{},
+      ui_vt_console_{},
       fb_terminal_host_{app::FbTerminalHost::Wiring{
           .fb = hps_fb_,
           .vt = ui_vt_switch_,
+          .vt_mode = ui_vt_console_,
           .video_stats = parts.cells.video.stats,
           .clock = parts.wires.clock,
           .recipe = app::TerminalRecipe::stock()
@@ -176,7 +178,6 @@ MenuBlock::MenuBlock(
           .api = infra::OptRef<ApiDesk>{api_desk_}
       }},
       hd_seat_{hd},
-      hd_vt_console_{},
       hd_screen_{app::hd::HdOsdScreen::Wiring{
           .ask = wires.hd.hd_ask_,
           .status = wires.hd.hd_status_,
@@ -186,7 +187,7 @@ MenuBlock::MenuBlock(
           .output = parts.wires.output,
           .stats = parts.cells.video.stats,
           .clock = parts.wires.clock,
-          .vt = infra::OptRef<os::IVtMode>{hd_vt_console_},
+          .vt = infra::OptRef<os::IVtMode>{ui_vt_console_},
           .cursor = plat.video.scanout.block() ? app::hd::ConsoleCursor::KeptHidden
                                                : app::hd::ConsoleCursor::Restored
       }},

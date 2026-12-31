@@ -76,6 +76,7 @@ private:
     app::MglPump mgl_pump_;
     app::HpsFramebuffer hps_fb_;
     os::UiVtSwitch ui_vt_switch_;
+    os::UiVtConsole ui_vt_console_;
     app::FbTerminalHost fb_terminal_host_;
     app::MlinkMt32Link mt32_link_;
     app::Mt32UsbDesk mt32_;
@@ -101,7 +102,6 @@ private:
     UiSink ui_sink_;
 
     const HdSeat hd_seat_;
-    os::UiVtConsole hd_vt_console_{};
     app::hd::HdOsdScreen hd_screen_;
     const app::hd::HdOsdStatusCell& hd_status_;
 

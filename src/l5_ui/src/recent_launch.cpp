@@ -7,7 +7,6 @@
 #include "app/cmd_verb_sink.h"
 #include "app/mgl.h"
 #include "app/session_identity.h"
-#include "infra/ascii.h"
 #include "infra/indexed_array.h"
 #include "infra/tally.h"
 #include "proto/types.h"
@@ -36,7 +35,7 @@ std::optional<app::Mgl> document_of(const app::recents::RecentGames::Record& r) 
     if (!digit)
         return std::nullopt;
     app::Mgl doc;
-    (void)doc.rbf.assign(r.rbf);
+    (void)doc.rbf.assign(r.rbf_text());
     (void)doc.path.assign(r.path);
     doc.slot = r.row.kind;
     doc.index = *digit;
@@ -47,7 +46,7 @@ std::optional<app::Mgl> document_of(const app::recents::RecentGames::Record& r) 
 }
 
 RecentLaunch::RecentLaunch(const HdPlanInputs& in)
-    : running_core_(app::recents::recent_core_name(in.at.menu.now_playing.core_image())),
+    : running_image_(in.at.menu.now_playing.core_image(), in.at.ctx.files),
       env_(HdPage0Walk::page0_of(in.env)),
       front_end_(in.front_end) {
     TASTY_SEAT_BODY(RecentLaunch);
@@ -72,7 +71,7 @@ bool RecentLaunch::asks_first(const app::recents::RecentGames::Record& r) const 
 infra::OptRef<const OptionItem> RecentLaunch::slot_for_(
     const app::recents::RecentGames::Record& r
 ) const {
-    if (!infra::ieq(r.core, running_core_))
+    if (!r.played_in(running_image_))
         return {};
     return page0_.slot_row(r.row);
 }

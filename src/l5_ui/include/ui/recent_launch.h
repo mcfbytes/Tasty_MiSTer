@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 
 #include "app/recents/recent_games.h"
@@ -61,7 +60,7 @@ private:
     [[nodiscard]] infra::OptRef<const OptionItem> slot_for_(
         const app::recents::RecentGames::Record& r
     ) const;
-    std::string running_core_;
+    app::recents::RecentGames::RunningImage running_image_;
     SlotPickHost::Env env_;
     HdPage0Walk page0_;
     std::optional<SlotPickHost> picks_;

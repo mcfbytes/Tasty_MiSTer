@@ -4,6 +4,8 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <string>
+#include <string_view>
 
 #include "app/crt_console.h"
 #include "app/hps_framebuffer.h"
@@ -30,6 +32,7 @@ public:
     struct Wiring {
         HpsFramebuffer& fb;
         os::IVtSwitch& vt;
+        os::IVtMode& vt_mode;
         const VideoStatsCell& video_stats;
         const os::IClock& clock;
         TerminalRecipe recipe;
@@ -38,11 +41,20 @@ public:
     explicit FbTerminalHost(Wiring w) noexcept;
 
     [[nodiscard]] Ex<void> launch(const TerminalScript& script) noexcept;
+
+    [[nodiscard]] bool left_running() noexcept;
+
+    void resume() noexcept;
+
+    [[nodiscard]] bool view_missed() noexcept { return left_running() && missed_; }
+
     void serve() noexcept override;
     void on_pause() noexcept override;
     void on_stop() noexcept override;
 
     void finish() noexcept;
+
+    void leave() noexcept;
 
     void detach() noexcept;
 
@@ -54,11 +66,15 @@ public:
         return child_.has_value() && !child_->reaped();
     }
 
+    [[nodiscard]] std::string_view last_path() const noexcept { return last_path_; }
+
     [[nodiscard]] const TerminalRecipe& recipe() const noexcept { return w_.recipe; }
 
     [[nodiscard]] std::optional<CrtConsole> crt_console() const noexcept {
         return w_.fb.crt_console();
     }
+
+    static constexpr std::chrono::seconds kResumeSettle{5};
 
 private:
     void spawn_() noexcept;
@@ -66,6 +82,9 @@ private:
     void drop_lease_() noexcept;
     void retry_drop_() noexcept;
     void reraise_() noexcept;
+    void settle_() noexcept;
+    [[nodiscard]] bool vt_in_text_() noexcept;
+    [[nodiscard]] bool vt_landed_() noexcept;
     [[nodiscard]] bool write_script_(const TerminalScript& script) noexcept;
 
     Wiring w_;
@@ -75,6 +94,12 @@ private:
     os::Deadline settle_by_ = os::Deadline::immediate();
     infra::Tally applies_seen_{};
     bool drop_owed_ = false;
+
+    bool raise_owed_ = false;
+
+    bool spawn_owed_ = false;
+    bool missed_ = false;
+    std::string last_path_{};
     bool exited_clean_ = false;
 };
 

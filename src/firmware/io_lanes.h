@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <utility>
+
 #include "app/disk_lane.h"
 #include "app/disk_relays.h"
 #include "app/doc_read_lane.h"
@@ -54,7 +56,7 @@ class IoLanesOf final : public svc::IIoBody {
     TASTY_SEAT_RESIDENT(Io);
 
 public:
-    explicit IoLanesOf(const Set& lanes) noexcept : lanes_(lanes) {}
+    explicit IoLanesOf(Set lanes) noexcept : lanes_(std::move(lanes)) {}
 
     void serve(svc::LaneClass cls) noexcept override {
         TASTY_SEAT_BODY(IoLanesOf);

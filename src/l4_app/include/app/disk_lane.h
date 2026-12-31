@@ -30,6 +30,7 @@
 #include "os/clock.h"
 #include "os/deadline.h"
 #include "os/raw_monotonic_clock.h"
+#include "proto/block_dir.h"
 #include "proto/block_geometry.h"
 #include "proto/build_generation.h"
 #include "proto/door_gen.h"
@@ -73,7 +74,7 @@ public:
         const os::IClock& clock;
     };
 
-    explicit DiskLane(const Wiring& w) noexcept;
+    explicit DiskLane(Wiring w) noexcept;
 
     void serve(infra::OptRef<const svc::ISaveFilesOnIo> saves) noexcept;
 
@@ -115,7 +116,7 @@ private:
         proto::StagedRequest ask{};
         proto::WindowPolicy policy = proto::WindowPolicy::Image;
         std::optional<proto::TrackShape::Ask> track{};
-        bool write = false;
+        proto::BlockDir dir = proto::BlockDir::Read;
         bool drop = false;
         bool begun = false;
         bool wrong = false;
@@ -177,7 +178,7 @@ private:
     [[nodiscard]] static Answer answer_for_(
         const proto::SlotDoor& door,
         proto::WindowPolicy policy,
-        bool write,
+        proto::BlockDir dir,
         bool ours
     ) noexcept;
 
@@ -199,6 +200,8 @@ private:
     [[nodiscard]] bool progress_(bool read) noexcept;
 
     [[nodiscard]] bool stands_() noexcept;
+
+    [[nodiscard]] bool work_open_() const noexcept;
     void withdraw_() noexcept;
     void put_back_() noexcept;
     void finish_() noexcept;

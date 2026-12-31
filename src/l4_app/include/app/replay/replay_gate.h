@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include "app/core_frame_counter.h"
 #include "app/pad_relay_tally.h"
@@ -70,7 +71,7 @@ public:
 
     static constexpr std::chrono::nanoseconds kGapNs = 2 * kTickNs;
 
-    explicit ReplayGate(const Wiring& w) noexcept : w_(w) {}
+    explicit ReplayGate(Wiring w) noexcept : w_(std::move(w)) {}
 
     ReplayGate(const ReplayGate&) = delete;
     ReplayGate& operator=(const ReplayGate&) = delete;

@@ -8,7 +8,8 @@ namespace mister::fw {
 DeviceWires::DeviceWires(const BootParts& plat, Ground& g) noexcept
     : io_doorbells_(open_io_doorbells_(g.verdict)),
       main_doorbells_(open_main_doorbells_(g.verdict)),
-      disk_relays_{g.wakes.io_wake, g.clock},
+      rt_disk_kick_(plat.rt_wake.kicker()),
+      disk_relays_{g.wakes.io_wake, g.clock, infra::OptRef<app::DiskRelay::RtKick>{rt_disk_kick_}},
       input_rx_{g.wakes.input_wake},
       switch_park_{g.wakes.main_wake},
       main_rx_{g.wakes.main_wake},

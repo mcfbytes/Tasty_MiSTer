@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <utility>
 
 #include "infra/prelude.h"
 #include "infra/seat_owner_io.h"
@@ -12,7 +13,9 @@ namespace mister::app {
 
 static_assert(hal::SysBlock::kSnapshotWords == proto::StatusWord::kRegisters);
 
-LwSysEndpoint::LwSysEndpoint(const Wiring& w) noexcept : Base(w.grant, w.lease, w.route), w_(w) {}
+LwSysEndpoint::LwSysEndpoint(Wiring w) noexcept
+    : Base(w.grant, w.lease, w.route),
+      w_(std::move(w)) {}
 
 void LwSysEndpoint::serve() noexcept {
     TASTY_SEAT_BODY(LwSysEndpoint);

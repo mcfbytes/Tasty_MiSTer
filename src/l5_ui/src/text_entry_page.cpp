@@ -18,6 +18,7 @@
 #include "ui/keyboard_text.h"
 #include "ui/osd_renderer.h"
 #include "ui/page_walk.h"
+#include "ui/secret_entry.h"
 #include "ui/ui_event.h"
 
 namespace mister::ui {
@@ -275,7 +276,7 @@ Transition TextEntryPage::finish_() {
     const bool asked = static_cast<bool>(request_.ask);
     if (asked) {
         answer_.emplace(request_.ask);
-        answer_->entered = result;
+        answer_->entered = keep_secret(result);
     }
     scrub(result);
     return asked ? Transition{} : Transition::pop();

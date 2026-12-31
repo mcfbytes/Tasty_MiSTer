@@ -23,6 +23,7 @@ Mains::Mains(const BootParts& plat, const MainCx& cx, Residents& r, SpinePark pa
              .timer = infra::OptRef<reactor::RoundTimer>{plat.round_timer},
              .input_kick = infra::OptRef<
                  xthread::CoalescedKick<SeatTag::Input, SeatTag::RT>>{r.device.rt_input_kick()},
+             .disk_kick = infra::OptRef<app::DiskRelay::RtKick>{cx.wires.device.rt_disk_kick_},
              .frames = infra::OptRef<app::CoreFrameCounter>{r.device.frame_counter()},
              .scanout = r.front->scanout(),
              .replay = app::RtMain::Wiring::ReplayEnds::of(

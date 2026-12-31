@@ -393,6 +393,9 @@ private:
 
     void open_owed_root_(PageContext& ctx);
 
+    void return_console_(PageContext& ctx);
+    [[nodiscard]] bool leave_console_(const UiEvent& ev, PageContext& ctx);
+
     void replace_root_(PageContext& ctx);
 
     struct RootShape {

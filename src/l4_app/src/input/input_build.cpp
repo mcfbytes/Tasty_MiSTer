@@ -18,7 +18,7 @@ static_assert(
 }
 
 InputBuild::InputBuild(const svc::Vfs& vfs, Ends ends, std::string_view input_dir)
-    : ends_(ends),
+    : ends_(std::move(ends)),
       en_(svc::input::InputEnumerator::create(vfs, input_dir)) {
 
     (void)take_rules_();

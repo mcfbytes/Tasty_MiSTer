@@ -32,7 +32,7 @@ struct DiskAct {
 
     enum class Kind : std::uint8_t { None, Out, In, Signal, Hold };
 
-    enum class Carriage : std::uint8_t { Any, LinkOnly, Captured, Held };
+    enum class Carriage : std::uint8_t { Any, LinkOnly, Captured, Held, Following };
 
     using NotBefore = os::RawMonotonicClock::time_point;
 
@@ -121,10 +121,11 @@ struct DiskAct {
     }
 
     [[nodiscard]] constexpr bool write_only(ReplyCount status_reads) const noexcept {
+        const bool as_its_row = carriage_ == Carriage::Any || follows();
         return kind_ == Kind::Out
             && len_ != 0
             && !tagged_
-            && carriage_ == Carriage::Any
+            && as_its_row
             && status_reads == ReplyCount{};
     }
 
@@ -215,6 +216,19 @@ struct DiskAct {
         DiskAct act = *this;
         act.carriage_ = Carriage::LinkOnly;
         return act;
+    }
+
+    [[nodiscard]] constexpr DiskAct following() const noexcept {
+        if (kind_ != Kind::Out || tagged_ || carriage_ != Carriage::Any) {
+            fatal(Error{Errc::contract, ERR_SITE(), 0}, "DiskAct::following: not a plain out");
+        }
+        DiskAct act = *this;
+        act.carriage_ = Carriage::Following;
+        return act;
+    }
+
+    [[nodiscard]] constexpr bool follows() const noexcept {
+        return carriage_ == Carriage::Following;
     }
 
     [[nodiscard]] constexpr DiskAct held() const noexcept {

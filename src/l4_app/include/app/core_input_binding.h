@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <utility>
+
 #include "app/core_input_facts.h"
 #include "app/types.h"
 #include "infra/prelude.h"
@@ -20,7 +22,7 @@ public:
         xthread::WakeFlag::Kicker input_ctrl;
     };
 
-    explicit CoreInputBinding(Ends e) noexcept : e_(e) {}
+    explicit CoreInputBinding(Ends e) noexcept : e_(std::move(e)) {}
 
     CoreInputBinding(const CoreInputBinding&) = delete;
     CoreInputBinding& operator=(const CoreInputBinding&) = delete;

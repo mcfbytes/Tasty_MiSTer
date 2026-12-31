@@ -54,6 +54,18 @@
 
 namespace mister::app {
 
+namespace {
+
+void say_no_ide_frames() noexcept {
+    std::fprintf(
+        stderr,
+        "mister: the OCRAM lane is granted, but the core declares no IDE frames "
+        "(C_CAPS bit 14): disk acts stay on the link\n"
+    );
+}
+
+}
+
 void CoreDeleter::operator()(cores::Core* p) const noexcept {
     delete p;
 }
@@ -201,7 +213,13 @@ proto::LinkOp::AdoptCore CoreBuilder::build(const Ask& ask, Lane writer) {
     if (row) {
         for (const cores::DiskServantRow& declared : row->disk_servants) {
 
-            const bool captures = proto::disk_protocol_row(declared.protocol).captures();
+            const proto::DiskProtocolRow& protocol = proto::disk_protocol_row(declared.protocol);
+            const bool captures = protocol.captures();
+            if (slot.frame_lane.granted()
+                && !slot.frame_lane.ide_frames
+                && protocol.lane
+                && protocol.lane->needs_only(proto::LaneNeed::IdeFrames))
+                say_no_ide_frames();
             const cores::ServantGrant serving{
                 .vfs = *terms_.vfs,
                 .activity = terms_.disk_activity,
@@ -1183,16 +1201,15 @@ void CoreBuilder::grant_ocram_lane_(
 }
 
 OcramFrameGrant CoreBuilder::grant_frame_lane_(const proto::SelectUses& selects) const noexcept {
-    using Sel = hal::ocram::LaneArg::Sel;
     if (!selects.lane_may_play(proto::LinkSel::Io))
         return OcramFrameGrant{};
     const std::optional<hal::ocram::LaneShape> shape = ocram_.lane_shape();
-    if (!shape || !shape->serves(Sel::Uio) || !shape->serves(Sel::OsdVga))
+    if (!shape || !OcramFrameGrant::playable_on(*shape))
         return OcramFrameGrant{};
     const std::optional<hal::ocram::RingLend> lend = ocram_.lend_lane();
     if (!lend)
         return OcramFrameGrant{};
-    return OcramFrameGrant{.lend = *lend, .shape = shape};
+    return OcramFrameGrant{.lend = *lend, .shape = shape, .ide_frames = ocram_.ide_frames()};
 }
 
 void CoreBuilder::grant_replies_(BuiltCore& slot) const noexcept {

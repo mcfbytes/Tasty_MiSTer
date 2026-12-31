@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "app/hd/backdrop_job.h"
@@ -67,11 +68,11 @@ public:
         HdRasters rasters;
     };
 
-    explicit HdRenderer(const Wiring& w, HdFrameRate fps = kHdDefaultFrameRate) noexcept
-        : HdRenderer(w, std::nullopt, fps) {}
+    explicit HdRenderer(Wiring w, HdFrameRate fps = kHdDefaultFrameRate) noexcept
+        : HdRenderer(std::move(w), std::nullopt, fps) {}
 
     HdRenderer(
-        const Wiring& w,
+        Wiring w,
         std::optional<Frame> frame,
         HdFrameRate fps = kHdDefaultFrameRate
     ) noexcept;

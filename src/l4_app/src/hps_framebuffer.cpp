@@ -137,6 +137,12 @@ Ex<void> HpsFramebuffer::drop(const FbLease& lease) noexcept {
     return published;
 }
 
+void HpsFramebuffer::rewrite_mode(const FbLease& lease) noexcept {
+    TASTY_SEAT_BODY(HpsFramebuffer);
+    if (tenancy_.holds(lease))
+        write_mode_param_(picture_);
+}
+
 bool HpsFramebuffer::take_fb_cmd(std::string_view line) noexcept {
     TASTY_SEAT_BODY(HpsFramebuffer);
     constexpr int kName8888 = 8888, kName1555 = 1555, kName565 = 565, kNamePal8 = 8;

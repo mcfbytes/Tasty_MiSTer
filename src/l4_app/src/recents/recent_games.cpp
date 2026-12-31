@@ -3,7 +3,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
+#include <utility>
 
+#include "app/rbf_resolve.h"
 #include "infra/ascii.h"
 #include "infra/path_parts.h"
 #include "infra/tally.h"
@@ -16,8 +19,6 @@ namespace mister::app::recents {
 
 namespace {
 
-constexpr std::string_view kDateTag = "_20";
-
 using infra::ieq;
 
 bool iless(std::string_view a, std::string_view b) noexcept {
@@ -28,42 +29,44 @@ os::RawMonotonicClock::time_point now_at(infra::OptRef<const os::IClock> clock) 
     return clock ? clock->now() : os::RawMonotonicClock::time_point{};
 }
 
-std::string datecode_of(std::string_view image) {
-    const std::string_view name = infra::basename(image);
-    std::string tail{name.substr(std::min(name.size(), recent_core_name(name).size()))};
-    for (char& ch : tail)
-        ch = infra::ascii_lower(ch);
-    return tail;
-}
-
 }
 
 std::string recent_core_name(std::string_view path_or_name) {
-    constexpr std::size_t kExtLen = 4;
-    constexpr std::size_t kMinDateTail = 6;
+    constexpr std::string_view kCfg = ".cfg";
     std::string_view name = infra::basename(path_or_name);
-    if (name.size() > kExtLen) {
-        const std::string_view ext = name.substr(name.size() - kExtLen);
-        if (ieq(ext, ".rbf") || ieq(ext, ".cfg"))
-            name = name.substr(0, name.size() - kExtLen);
-    }
-
-    const std::size_t p = name.find(kDateTag);
-    if (p != std::string_view::npos && name.size() - p - kDateTag.size() >= kMinDateTail)
-        name = name.substr(0, p);
-    return std::string{name};
+    if (name.size() > kCfg.size() && infra::iends_with(name, kCfg))
+        name.remove_suffix(kCfg.size());
+    return std::string{RbfStem::of(name).text};
 }
 
-std::string recent_rbf_prefix(std::string_view core_image) {
-    const std::string stem = recent_core_name(core_image);
-    if (stem.empty())
-        return {};
-    const std::string_view prefix = infra::dir_prefix(core_image);
-    if (prefix.empty())
-        return stem;
-    std::string out{prefix};
-    out += stem;
-    return out;
+RecentGames::RunningImage::RunningImage(std::string_view core_image, const svc::Vfs& files)
+    : text_(svc::one_spelling(core_image, files)) {}
+
+bool RecentGames::Record::played_in(const RunningImage& running) const {
+    const std::string_view image = running.view();
+    if (image.empty())
+        return false;
+    if (ieq(core_image, image))
+        return true;
+    return any_build && ieq(core, recent_core_name(image));
+}
+
+std::string RecentGames::Record::rbf_text() const {
+    if (!any_build)
+        return core_image;
+    std::string text{infra::dir_prefix(core_image)};
+    text += core;
+    return text;
+}
+
+bool RecentGames::CoreName::loses_to(const CoreName& other) const noexcept {
+    const auto rank_of = [](const CoreName& c) noexcept {
+        std::optional<RbfStem::BuildRank> rank = RbfStem{c.stem}.rank(infra::basename(c.image));
+        if (rank)
+            rank->name.remove_prefix(c.stem.size());
+        return rank;
+    };
+    return rank_of(*this) < rank_of(other);
 }
 
 const RecentGames::CoreName* RecentGames::core_named_(std::string_view stem) const noexcept {
@@ -103,22 +106,20 @@ auto RecentGames::scan_cores_(const svc::Vfs& files) -> std::vector<CoreName> {
         for (const svc::DirEntry& e : *entries) {
             if (e.is_dir)
                 continue;
-            const std::string stem = recent_core_name(e.name);
-            if (stem.empty())
+            CoreName found{.stem = recent_core_name(e.name), .image = folder + "/" + e.name};
+            if (found.stem.empty())
                 continue;
-            const std::string image = folder + "/" + e.name;
-            auto at = std::lower_bound(
+            const auto at = std::lower_bound(
                 cores.begin(),
                 cores.end(),
-                stem,
+                found.stem,
                 [](const CoreName& c, const std::string& s) noexcept { return iless(c.stem, s); }
             );
-            if (at != cores.end() && ieq(at->stem, stem)) {
-
-                if (datecode_of(at->image) < datecode_of(image))
-                    at->image = image;
+            if (at != cores.end() && ieq(at->stem, found.stem)) {
+                if (at->loses_to(found))
+                    at->image = std::move(found.image);
             } else {
-                cores.insert(at, CoreName{stem, image});
+                cores.insert(at, std::move(found));
             }
         }
     }
@@ -258,19 +259,32 @@ void RecentGames::assemble_(
     struct Listed {
         std::string core;
         std::string file;
+
+        [[nodiscard]] bool same_game(const Listed& other) const noexcept {
+            return ieq(core, other.core) && file == other.file;
+        }
     };
 
     std::vector<Listed> listed;
     listed.reserve(kRecords);
+
+    std::vector<Listed> filed;
+    filed.reserve(played.size());
+    const auto holds = [](const std::vector<Listed>& in, const Listed& game) {
+        return std::ranges::any_of(in, [&](const Listed& have) { return have.same_game(game); });
+    };
     const auto emit = [&](Record r) {
         if (out.size() >= kRecords)
             return;
-        std::string file = svc::one_spelling(r.path, files);
-        if (std::ranges::any_of(listed, [&](const Listed& have) {
-                return ieq(have.core, r.core) && have.file == file;
-            }))
+        Listed game{.core = r.core, .file = svc::one_spelling(r.path, files)};
+        if (holds(listed, game))
             return;
-        listed.push_back(Listed{.core = r.core, .file = std::move(file)});
+        listed.push_back(std::move(game));
+
+        if (r.load == XmlKind::Rbf && !r.any_build && !r.core_image.empty()) {
+            const auto there = files.probe().presence(r.core_image);
+            r.any_build = there && *there == svc::StorageProbe::Presence::Absent;
+        }
         out.push_back(std::move(r));
     };
 
@@ -279,15 +293,13 @@ void RecentGames::assemble_(
         Record r{
             .core = {},
             .core_image = {},
-            .rbf = {},
             .path = {},
             .title = {},
             .row = *session.row,
             .session = true
         };
         r.core = recent_core_name(session.core_image);
-        r.core_image.assign(session.core_image);
-        r.rbf = recent_rbf_prefix(session.core_image);
+        r.core_image = svc::one_spelling(session.core_image, files);
         r.path.assign(session.path);
         r.title.assign(session.title);
         emit(std::move(r));
@@ -298,9 +310,8 @@ void RecentGames::assemble_(
             hidden_.add();
             continue;
         }
-        Record r{.core = {}, .core_image = {}, .rbf = {}, .path = {}, .title = {}, .row = h.row};
+        Record r{.core = {}, .core_image = {}, .path = {}, .title = {}, .row = h.row};
         if (xml_kind_of(h.core_image) == XmlKind::Mra) {
-
             r.load = XmlKind::Mra;
             r.core.assign(kManifestCore);
             r.core_image = h.core_image;
@@ -310,10 +321,11 @@ void RecentGames::assemble_(
             continue;
         }
         r.core = recent_core_name(h.core_image);
-        r.core_image = h.core_image;
-        r.rbf = recent_rbf_prefix(h.core_image);
+        r.core_image = svc::one_spelling(h.core_image, files);
         r.path = h.path;
         r.title = h.title;
+        if (!h.core_name.empty())
+            filed.push_back(Listed{.core = h.core_name, .file = svc::one_spelling(h.path, files)});
         emit(std::move(r));
     }
 
@@ -325,17 +337,19 @@ void RecentGames::assemble_(
             if (depth >= src.entries.size())
                 continue;
             more = true;
+            std::string path = RecentsStore::join(src.entries[depth].dir, src.entries[depth].name);
+            if (holds(filed, Listed{.core = src.core, .file = svc::one_spelling(path, files)}))
+                continue;
             const CoreName* core = core_named_(src.core);
             if (core == nullptr) {
                 hidden_.add();
                 continue;
             }
-            Record
-                r{.core = {}, .core_image = {}, .rbf = {}, .path = {}, .title = {}, .row = src.row};
+            Record r{.core = {}, .core_image = {}, .path = {}, .title = {}, .row = src.row};
             r.core = core->stem;
             r.core_image = core->image;
-            r.rbf = recent_rbf_prefix(core->image);
-            r.path = RecentsStore::join(src.entries[depth].dir, src.entries[depth].name);
+            r.any_build = true;
+            r.path = std::move(path);
             emit(std::move(r));
         }
         ++depth;
@@ -373,6 +387,20 @@ void RecentGames::update(
         return;
     const os::RawMonotonicClock::time_point start = now_at(clock);
     reread_source_(files, recents, session);
+    assemble_(files, session, played);
+    update_ns_max_ = std::max(update_ns_max_, (now_at(clock) - start).count());
+}
+
+void RecentGames::relist(
+    const svc::Vfs& files,
+    const RecentGames::Played& session,
+    infra::OptRef<const os::IClock> clock,
+    std::span<const PlayedHistory::Record> played
+) {
+    TASTY_SEAT_BODY(RecentGames);
+    if (!built_)
+        return;
+    const os::RawMonotonicClock::time_point start = now_at(clock);
     assemble_(files, session, played);
     update_ns_max_ = std::max(update_ns_max_, (now_at(clock) - start).count());
 }

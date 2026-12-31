@@ -39,6 +39,10 @@ public:
 
     [[nodiscard]] bool takes(LinkSel sel, FioWordCount words) const noexcept;
 
+    [[nodiscard]] bool has_room(LinkSel sel, FioWordCount words) const noexcept;
+
+    [[nodiscard]] bool ide_frames() const noexcept;
+
     [[nodiscard]] FrameTicket ticket() const noexcept;
     [[nodiscard]] FramePlay play_of(FrameTicket ticket) const noexcept;
 

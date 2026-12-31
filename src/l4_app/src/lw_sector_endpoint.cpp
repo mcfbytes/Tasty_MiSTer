@@ -15,10 +15,10 @@ void LwSectorEndpoint::write_lba_(Port& port, hal::SectorBlock::Reg reg, proto::
     port.write(reg, lba.register_word());
 }
 
-LwSectorEndpoint::LwSectorEndpoint(const Wiring& w) noexcept
+LwSectorEndpoint::LwSectorEndpoint(Wiring w) noexcept
     : Base(w.grant, w.lease, w.route),
-      w_(w),
-      source_({.geometry = w.geometry}) {}
+      source_({.geometry = w.geometry}),
+      w_(std::move(w)) {}
 
 void LwSectorEndpoint::serve(
     svc::disc::DiscReadService& discs,
@@ -155,7 +155,7 @@ std::optional<LwSectorEndpoint::Request> LwSectorEndpoint::read_request_() noexc
 
         if (!st.reads_one(grant_.body.program->slot()))
             return std::nullopt;
-        return Request{.slot = k, .dir = BlockDir::Read, .lba = lba()};
+        return Request{.slot = k, .dir = proto::BlockDir::Read, .lba = lba()};
     }
     for (const Card& c : cards_) {
         if (!c.is_bound() || c.index != k)
@@ -165,7 +165,7 @@ std::optional<LwSectorEndpoint::Request> LwSectorEndpoint::read_request_() noexc
         return Request{
             .card = infra::OptRef<const Card>{c},
             .slot = k,
-            .dir = st.wr ? BlockDir::Write : BlockDir::Read,
+            .dir = st.dir(),
             .lba = lba()
         };
     }
@@ -296,11 +296,11 @@ void LwSectorEndpoint::serve_card_(
     const svc::ISaveFilesOnIo& saves,
     const Card& c,
     hal::SectorBlock::Slot slot,
-    BlockDir dir,
+    proto::BlockDir dir,
     proto::Lba lba,
     os::RawMonotonicClock::time_point t0
 ) noexcept {
-    if (dir == BlockDir::Read) {
+    if (dir == proto::BlockDir::Read) {
         fill_card_(saves, c, lba);
         if (!lease_())
             return;

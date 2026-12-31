@@ -40,9 +40,9 @@ public:
         infra::OptRef<Port> port{};
     };
 
-    explicit LwOsdEndpoint(const Wiring& w) noexcept
+    explicit LwOsdEndpoint(Wiring w) noexcept
         : GrantEndpoint<OsdGrant, OsdRoute, seat_owner::Ui>(w.grant, w.lease, w.route),
-          w_(w) {}
+          w_(std::move(w)) {}
 
     [[nodiscard]] const OsdRoute& route() const noexcept { return tally_; }
 

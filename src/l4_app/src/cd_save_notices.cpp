@@ -8,7 +8,7 @@
 
 namespace mister::app {
 
-CdSaveNotices::CdSaveNotices(const Wiring& wiring) noexcept : wiring_(wiring) {}
+CdSaveNotices::CdSaveNotices(Wiring wiring) noexcept : wiring_(std::move(wiring)) {}
 
 void CdSaveNotices::note_(const cores::DriveTally& now) noexcept {
 

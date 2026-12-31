@@ -41,8 +41,8 @@ namespace {
 
 }
 
-HdRenderer::HdRenderer(const Wiring& w, std::optional<Frame> frame, HdFrameRate fps) noexcept
-    : w_(w),
+HdRenderer::HdRenderer(Wiring w, std::optional<Frame> frame, HdFrameRate fps) noexcept
+    : w_(std::move(w)),
       pacer_(fps),
       canvas_(HdCanvas::Wiring{.clock = w_.clock}),
       painter_(HdPanelPainter::Wiring{.clock = w_.clock, .status = st_, .vis = vis_}),

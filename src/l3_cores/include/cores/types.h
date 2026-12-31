@@ -12,6 +12,7 @@
 #include <tuple>
 #include <optional>
 #include <span>
+#include <type_traits>
 
 #include "infra/decimal_text.h"
 #include "infra/opt_ref.h"
@@ -159,11 +160,16 @@ struct JoyBit {
     [[nodiscard]] constexpr proto::JoyMask mask() const noexcept { return proto::JoyMask{1u << v}; }
 
     [[nodiscard]] constexpr bool fits() const noexcept {
-        return v < std::numeric_limits<decltype(proto::JoyMask::v)>::digits;
+        return v < std::numeric_limits<std::uint32_t>::digits;
     }
 
     friend constexpr bool operator==(JoyBit, JoyBit) = default;
 };
+
+static_assert(
+    std::is_same_v<decltype(proto::JoyMask::v), std::uint32_t>,
+    "JoyBit::fits counts a uint32_t's bits"
+);
 
 struct BaudRate {
     std::uint32_t v = 0;

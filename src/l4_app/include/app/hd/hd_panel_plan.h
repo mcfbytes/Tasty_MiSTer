@@ -5,11 +5,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include "app/hd/hd_metrics.h"
 #include "app/hd/page_description.h"
+#include "app/hd/pixel_em.h"
+#include "app/ratio.h"
 #include "app/types.h"
 #include "infra/affine.h"
+#include "infra/byte_count.h"
 #include "infra/indexed_array.h"
 
 namespace mister::app::hd {
@@ -208,6 +212,69 @@ struct HdFit {
             return out;
         }
     }
+    return out;
+}
+
+struct HdBodyRoom {
+    HdPx card_w{};
+    bool railed = false;
+    PixelEm pixel_em{};
+};
+
+[[nodiscard]] constexpr infra::ByteCount hd_body_columns(
+    const HdMetrics& m,
+    const HdBodyRoom& room
+) noexcept {
+
+    constexpr Ratio kSans{.num = Ratio::Term::of(9), .den = Ratio::Term::of(5)};
+    constexpr Ratio kPixel{.num = Ratio::Term::of(5), .den = Ratio::Term::of(4)};
+
+    constexpr std::int32_t kHandPixels = 21, kSides = 2;
+    HdPx w = room.card_w - m.inset_x - m.pad_right - kSides * (m.card_pad + m.stroke) - m.row_pad;
+    if (room.railed)
+        w -= HdPx::of(m.icon_hub) + kSides * m.card_pad + m.gap;
+    const bool pixel = !room.pixel_em.is_vector();
+    w -= pixel ? kHandPixels * hd_art_pixel(m, room.pixel_em) : m.row_pad;
+    if (w <= HdPx{} || m.font_body <= HdPx{})
+        return infra::ByteCount{};
+    return w.letters(m.font_body, pixel ? kPixel : kSans);
+}
+
+[[nodiscard]] constexpr PageDescription hd_wrap_body(
+    const PageDescription& page,
+    infra::ByteCount columns
+) noexcept {
+    using Row = PageDescription::Row;
+    if (page.shape != PageDescription::Shape::Choice || columns.empty())
+        return page;
+    PageDescription out = page;
+    const RowCount listed = page.listed();
+    const RowCount spare = RowCount::truncating(PageDescription::kMaxRows) - listed;
+    RowCount added{};
+    for (RowIndex i{}; i < RowIndex{} + listed; i += kOneRow) {
+        Row row = page.row(i);
+        std::string_view rest = page.row(i).label.view();
+        while (row.kind == PageDescription::RowKind::Text && added < spare) {
+            const std::string_view head = columns.utf8_head_of(rest);
+            if (head.size() == rest.size())
+                break;
+            const std::size_t space = rest.rfind(' ', head.size());
+            const bool at_space = space != std::string_view::npos && space != 0;
+
+            const std::string_view line = at_space ? rest.substr(0, space) : head;
+            if (line.empty())
+                break;
+            (void)row.label.assign(line);
+            infra::at_index(out.rows, i + added) = row;
+            added += kOneRow;
+            rest.remove_prefix(line.size() + (at_space ? 1 : 0));
+        }
+        (void)row.label.assign(rest);
+        infra::at_index(out.rows, i + added) = row;
+    }
+    out.row_count = listed + added;
+    if (!page.total.empty())
+        out.total = page.total + added;
     return out;
 }
 

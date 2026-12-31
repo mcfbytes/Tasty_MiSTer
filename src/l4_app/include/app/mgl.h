@@ -19,7 +19,7 @@ struct Mgl final {
     DelaySeconds delay_s{};
 
     [[nodiscard]] bool complete() const noexcept {
-        return !rbf.view().empty() && !path.view().empty();
+        return !rbf.view().empty() && !rbf.clipped() && !path.view().empty();
     }
 };
 

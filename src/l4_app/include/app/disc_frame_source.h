@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 
 #include "app/sector_grant.h"
 #include "hal/ocram.h"
@@ -31,7 +32,7 @@ public:
         const svc::disc::DiscReadService::GeomCell& geometry;
     };
 
-    explicit DiscFrameSource(const Wiring& w) noexcept : w_(w) {}
+    explicit DiscFrameSource(Wiring w) noexcept : w_(std::move(w)) {}
 
     DiscFrameSource(const DiscFrameSource&) = delete;
     DiscFrameSource& operator=(const DiscFrameSource&) = delete;

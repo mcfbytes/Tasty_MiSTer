@@ -44,16 +44,13 @@ constexpr std::string_view kScriptsWarningChoices[] = {
 
 constexpr std::string_view kHdScriptsTitle = "Run a script?";
 constexpr std::string_view kHdScriptsWarningBody[] = {
-    "A script can change any file or setting on this system.",
-    "A faulty one can leave MiSTer unable to start, and the SD card",
-    "may then need to be formatted and set up again.",
-    "",
-    "Run only scripts you trust.",
+    "A script can change any file. A bad one can damage the system, and the SD card may then need "
+    "formatting.",
 };
 constexpr std::string_view kHdScriptsWarningChoices[] = {
     "No",
     "Yes",
-    "Yes, and don't ask again on this card",
+    "Yes, and don't ask again",
 };
 constexpr RowIndex kConfirmCancel{0};
 constexpr RowIndex kConfirmRememberScripts{2};
@@ -109,7 +106,6 @@ std::optional<BrowserSession::Request> ScriptsEntry::arm_scripts_browser_(PageCa
     r.scan.include_dirs = true;
 
     r.home_path = "Scripts";
-    r.games_dir.assign(session_.core_dir.view());
     browsing_ = browser->mint();
     r.ask = browsing_;
 

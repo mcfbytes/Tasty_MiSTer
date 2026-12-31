@@ -316,7 +316,7 @@ private:
     void wake_(Pass& pass);
     void pump_settings_(const Pass& pass);
     void pump_(Pass& pass);
-    void round_front_end_(Pass& pass);
+    void round_front_end_();
     void follow_ini_();
     void round_idle_clock_(Pass& pass);
     void round_loads_(const Pass& pass);
@@ -329,6 +329,8 @@ private:
     void publish_page_record();
 
     [[nodiscard]] bool terminal_owns_keys_() const noexcept;
+
+    [[nodiscard]] bool console_view_up_() const noexcept;
 
     [[nodiscard]] bool host_board_(os::RawMonotonicClock::time_point now);
 

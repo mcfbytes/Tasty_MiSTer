@@ -10,6 +10,7 @@
 #include "app/hd/hd_layout.h"
 #include "app/hd/hd_theme.h"
 #include "app/hd/page_description.h"
+#include "app/hd/pixel_em.h"
 #include "app/hd/tier_set.h"
 #include "infra/ordinal_rows.h"
 
@@ -31,7 +32,7 @@ struct HdTemplateTraits {
 
     std::uint8_t backdrop_ramp_pct = 100;
 
-    std::uint8_t pixel_em = 0;
+    PixelEm pixel_em{};
 
     std::uint8_t band_pct = 0;
 
@@ -67,7 +68,7 @@ inline constexpr std::array<HdTemplateTraits, 4> kHdTemplateTraits{{
      .panel_pct = 50,
      .strip_panel_pct = 50,
      .horizontal_tiers = {},
-     .pixel_em = 8,
+     .pixel_em = PixelEm{8},
      .ground = HdGround::WindowShade,
      .loading = HdLoadingStyle::Blocks},
 }};
@@ -109,12 +110,9 @@ static_assert(
 static_assert(
     std::ranges::all_of(
         kHdTemplateTraits,
-        [](const HdTemplateTraits& t) {
-            constexpr std::uint8_t kPixelEmMax = 16;
-            return t.pixel_em <= kPixelEmMax && (t.pixel_em & (t.pixel_em - 1)) == 0;
-        }
+        [](const HdTemplateTraits& t) { return t.pixel_em.is_drawable(); }
     ),
-    "a pixel em is 0 or a power of two up to 16"
+    "a pixel em is none or a power of two up to 16"
 );
 static_assert(
     std::ranges::none_of(

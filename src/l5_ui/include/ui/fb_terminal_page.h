@@ -24,6 +24,8 @@ public:
         infra::OptRef<app::FbTerminalHost> host
     ) noexcept;
 
+    explicit FbTerminalPage(infra::OptRef<app::FbTerminalHost> host) noexcept;
+
     PageId id() const override;
     void on_enter(PageCall& at) override;
     void on_exit(PageCall& at) noexcept override;
@@ -42,12 +44,19 @@ private:
 
     Transition fall_back_(PageContext& ctx);
 
+    [[nodiscard]] bool shows_document_() const noexcept {
+        return wrapper_ && !ring_script_ && !resumed_;
+    }
+
     app::TerminalPhase phase_ = app::TerminalPhase::Idle;
+
+    bool resumed_ = false;
 
     bool pressed_since_end_ = false;
 
     std::optional<ScriptRequest> ring_script_{};
-    app::TerminalScript wrapper_;
+
+    std::optional<app::TerminalScript> wrapper_{};
 
     const bool on_analog_;
     infra::Tally refusals_{};

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 
@@ -20,6 +21,11 @@ template <class To>
         return To::zero();
     using Wide = std::chrono::duration<std::uint64_t, typename To::period>;
     return To{sat_add(std::uint32_t{0}, std::chrono::duration_cast<Wide>(span).count())};
+}
+
+template <class To>
+[[nodiscard]] constexpr To worst(To seen, std::chrono::nanoseconds took) noexcept {
+    return std::max(seen, saturated<To>(took));
 }
 
 }

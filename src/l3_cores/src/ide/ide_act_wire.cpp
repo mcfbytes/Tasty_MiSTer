@@ -198,6 +198,9 @@ proto::DiskAct IdeActWire::next(
         const infra::ByteCount piece{part.size()};
         std::copy(part.begin(), part.end(), bytes.begin());
         act = proto::DiskAct::out(kDataOut, piece).at(address_(IdeRegister::kData));
+
+        if (at_ != infra::ByteOffset{})
+            act = act.following();
         at_ += piece;
         if (at_ == infra::affine::end_of<infra::ByteOffset>(whole)) {
             ++verb_;

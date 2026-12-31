@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <optional>
+#include <utility>
 
 #include "app/echo_rate.h"
 #include "app/grant_endpoint.h"
@@ -47,9 +48,9 @@ public:
         infra::OptRef<Port> done{};
     };
 
-    explicit LwStageEndpoint(const Wiring& w) noexcept
+    explicit LwStageEndpoint(Wiring w) noexcept
         : GrantEndpoint<StageGrant, StageRoute, seat_owner::Main>(w.grant, w.lease, w.route),
-          w_(w) {}
+          w_(std::move(w)) {}
 
     [[nodiscard]] Ex<void> post(
         const cores::StagedRun& run,

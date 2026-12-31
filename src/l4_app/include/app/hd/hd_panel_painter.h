@@ -2,6 +2,7 @@
 #pragma once
 
 #include <optional>
+#include <utility>
 
 #include "app/hd/canvas_gen.h"
 #include "app/hd/flip_buffer.h"
@@ -54,7 +55,7 @@ public:
         bool wrote = false;
     };
 
-    explicit HdPanelPainter(const Wiring& w) noexcept : w_(w) {}
+    explicit HdPanelPainter(Wiring w) noexcept : w_(std::move(w)) {}
 
     HdPanelPainter(const HdPanelPainter&) = delete;
     HdPanelPainter& operator=(const HdPanelPainter&) = delete;

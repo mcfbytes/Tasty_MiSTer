@@ -26,6 +26,7 @@
 #include "infra/seat.h"
 #include "infra/seat_owner_io.h"
 #include "os/monotonic_clock.h"
+#include "proto/block_dir.h"
 #include "proto/types.h"
 #include "svc/disc/disc_geometry.h"
 #include "svc/disc/disc_read_service.h"
@@ -56,7 +57,7 @@ public:
         std::span<std::byte> image_backing{};
     };
 
-    explicit LwSectorEndpoint(const Wiring& w) noexcept;
+    explicit LwSectorEndpoint(Wiring w) noexcept;
 
     void serve(
         svc::disc::DiscReadService& discs,
@@ -99,12 +100,10 @@ private:
         [[nodiscard]] proto::SlotIndex save_slot() const noexcept { return slot; }
     };
 
-    enum class BlockDir : std::uint8_t { Read, Write };
-
     struct Request {
         infra::OptRef<const Card> card{};
         hal::SectorBlock::Slot slot{};
-        BlockDir dir = BlockDir::Read;
+        proto::BlockDir dir = proto::BlockDir::Read;
         proto::Lba lba{};
     };
 
@@ -145,7 +144,7 @@ private:
         const svc::ISaveFilesOnIo& saves,
         const Card& c,
         hal::SectorBlock::Slot slot,
-        BlockDir dir,
+        proto::BlockDir dir,
         proto::Lba lba,
         os::RawMonotonicClock::time_point t0
     ) noexcept;
@@ -157,8 +156,8 @@ private:
     void read_ahead_one_(svc::disc::DiscReadService& discs) noexcept;
     static void write_lba_(Port& port, hal::SectorBlock::Reg reg, proto::Lba lba) noexcept;
 
-    Wiring w_;
     DiscFrameSource source_;
+    Wiring w_;
     std::optional<hal::WindowPort<hal::SectorBlock, seat_owner::Io>> block_{};
     BlockLine<seat_owner::Io> line_{};
     bool recheck_ = false;

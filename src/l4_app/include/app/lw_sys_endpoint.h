@@ -46,7 +46,7 @@ public:
         infra::OptRef<Port> port{};
     };
 
-    explicit LwSysEndpoint(const Wiring& w) noexcept;
+    explicit LwSysEndpoint(Wiring w) noexcept;
 
     void serve() noexcept override;
     [[nodiscard]] bool idle() const noexcept override;

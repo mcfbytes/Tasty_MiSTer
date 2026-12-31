@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/evt_pump.h"
 
+#include <utility>
+
 #include "hal/ocram_record.h"
 #include "infra/prelude.h"
 #include "infra/seat_owner_io.h"
@@ -9,7 +11,7 @@ namespace mister::app {
 
 namespace ocram = hal::ocram;
 
-EvtPump::EvtPump(const Wiring& w) noexcept : Base(w.grant, w.lease, w.route), w_(w) {}
+EvtPump::EvtPump(Wiring w) noexcept : Base(w.grant, w.lease, w.route), w_(std::move(w)) {}
 
 bool EvtPump::adopt(ocram::Nonce session) noexcept {
     TASTY_SEAT_BODY(EvtPump);

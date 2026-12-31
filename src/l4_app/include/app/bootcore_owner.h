@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "app/bootcore_offer.h"
 #include "infra/opt_ref.h"
@@ -27,7 +28,7 @@ public:
         infra::OptRef<BootcoreCell> offer{};
     };
 
-    explicit BootcoreOwner(Wiring w) noexcept : w_(w), card_(w.vfs) {}
+    explicit BootcoreOwner(Wiring w) noexcept : card_(w.vfs), w_(std::move(w)) {}
 
     void on_front_end_loaded(const svc::ConfigSnapshot& in_force, std::string_view path);
 
@@ -59,8 +60,8 @@ private:
 
     void offer_(const svc::BootcoreTarget& target, svc::BootcoreDelay delay);
 
-    Wiring w_;
     svc::CardWriter card_;
+    Wiring w_;
     bool started_ = false;
 };
 

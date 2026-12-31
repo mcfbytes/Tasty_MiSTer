@@ -60,9 +60,7 @@ struct CycleFrames {
     friend constexpr bool operator==(CycleFrames, CycleFrames) = default;
 };
 
-inline constexpr CycleFrames CycleFrames::kLongest{
-    std::numeric_limits<decltype(AutofirePattern::v)>::digits
-};
+inline constexpr CycleFrames CycleFrames::kLongest{std::numeric_limits<std::uint64_t>::digits};
 
 constexpr std::optional<CycleFrames> CycleFrames::of_digits(std::string_view digits) noexcept {
     if (digits.empty() || digits.size() > kLongest.v)

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -22,16 +23,19 @@
 #include "infra/affine.h"
 #include "infra/byte_count.h"
 #include "infra/indexed_array.h"
+#include "infra/narrow_duration.h"
 #include "infra/opt_ref.h"
 #include "infra/prelude.h"
 #include "infra/seat.h"
 #include "infra/tally.h"
+#include "infra/xthread/coalesced_kick.h"
 #include "infra/xthread/counter.h"
 #include "infra/xthread/loan_channel.h"
 #include "infra/xthread/polled.h"
 #include "infra/xthread/telemetry.h"
 #include "infra/xthread/park_wake.h"
 #include "os/clock.h"
+#include "os/raw_monotonic_clock.h"
 #include "proto/disk_address.h"
 #include "proto/disk_notice.h"
 #include "proto/disk_poll_program.h"
@@ -58,6 +62,8 @@ public:
     using Chan = xthread::LoanChannel<DiskSlot, kDiskDepth, SeatTag::RT, SeatTag::Io>;
     using Job = Chan::Job;
 
+    using RtKick = xthread::CoalescedKick<SeatTag::Io, SeatTag::RT>;
+
     static constexpr proto::FioWordCount kMaxRoundWords = std::max(
         proto::DiskAct::max_words(),
         proto::DiskPollProgram::kMaxWords
@@ -82,22 +88,26 @@ public:
         xthread::Polled,
         const proto::DiskProtocolRow& row,
         DiskTurns& turns,
-        const os::IClock& clock
+        const os::IClock& clock,
+        infra::OptRef<RtKick> rt_kick = {}
     ) noexcept
         : row_(row),
           turns_(turns),
           clock_(clock),
+          rt_kick_(rt_kick),
           chan_(xthread::Polled{}) {}
 
     DiskRelay(
         xthread::WakeRef<SeatTag::Io> io_wake,
         const proto::DiskProtocolRow& row,
         DiskTurns& turns,
-        const os::IClock& clock
+        const os::IClock& clock,
+        infra::OptRef<RtKick> rt_kick = {}
     ) noexcept
         : row_(row),
           turns_(turns),
           clock_(clock),
+          rt_kick_(rt_kick),
           chan_(io_wake) {}
 
     DiskRelay(const DiskRelay&) = delete;
@@ -107,7 +117,14 @@ public:
 
     void service_rt(proto::link::Link& link, const proto::DiskPollProgram& poll) noexcept override;
 
+    void follow_rt() noexcept;
+
     [[nodiscard]] proto::FioWordCount take_round_words() noexcept;
+
+    [[nodiscard]] bool answer_home() const noexcept {
+        return chan_.returns_pending() || (held_ && due_((*held_)->act.not_before()));
+    }
+
     void order_bind(proto::DiskUnit unit, std::string_view path) noexcept override;
     [[nodiscard]] cores::MountState bind_answer(proto::DiskUnit unit) noexcept override;
     [[nodiscard]] bool bound_read_only(proto::DiskUnit unit) const noexcept override;
@@ -138,6 +155,8 @@ public:
         infra::OptRef<cores::IDiskServant> servant,
         infra::OptRef<DiskWords> words = {}
     ) noexcept;
+
+    void see_played(os::RawMonotonicClock::time_point round_at) noexcept;
 
     void bind_frames(infra::OptRef<proto::link::FrameRoute> frames) noexcept;
 
@@ -233,6 +252,14 @@ public:
         return rt_.lane_acts;
     }
 
+    [[nodiscard]] const xthread::Counter& lane_write_us_counter() const noexcept {
+        return rt_.lane_write.micros;
+    }
+
+    [[nodiscard]] const xthread::Counter& lane_play_us_counter() const noexcept {
+        return rt_.lane_play.micros;
+    }
+
     [[nodiscard]] infra::Tally waited() const noexcept { return infra::Tally{rt_.waited.get()}; }
 
     [[nodiscard]] infra::Tally idle_passes() const noexcept {
@@ -298,6 +325,22 @@ private:
         proto::link::FrameTicket frame{};
     };
 
+    struct Published {
+        proto::link::FrameTicket frame{};
+        os::RawMonotonicClock::time_point at{};
+    };
+
+    struct SpanSum {
+        TASTY_SEAT_RESIDENT(RT);
+        std::chrono::nanoseconds total{};
+        xthread::Counter micros{};
+
+        void add(std::chrono::nanoseconds by) noexcept {
+            total += by;
+            micros.set(infra::saturated<infra::Micros32>(total).count());
+        }
+    };
+
     struct HeldImage {
         Chan::Loan slot;
         infra::ByteCount moved{};
@@ -309,6 +352,8 @@ private:
 
     [[nodiscard]] bool play_piece_(hal::ISpiTransport& port, HeldImage& image) const noexcept;
     void return_played_() noexcept;
+
+    void land_next_(proto::link::Link* link) noexcept;
 
     void resume_(Chan::Loan&& l) noexcept;
 
@@ -322,11 +367,18 @@ private:
     [[nodiscard]] std::optional<LaneForm> lane_form_(const proto::DiskAct& a) const noexcept;
 
     [[nodiscard]] bool lane_open_(const proto::DiskLaneAct& lane) const noexcept;
+    [[nodiscard]] bool shows_(proto::LaneNeed need, proto::LinkSel select) const noexcept;
+
+    [[nodiscard]] bool ring_plays_() const noexcept { return rt_.frames && !rt_.frames->drained(); }
+
+    [[nodiscard]] bool joins_(const proto::DiskAct& a) const noexcept;
     [[nodiscard]] Written write_lane_(
         LaneForm form,
         const proto::DiskAct& a,
         std::span<const std::byte> bytes
     ) noexcept;
+
+    void published_(os::RawMonotonicClock::time_point begun) noexcept;
 
     [[nodiscard]] Written write_capture_(const proto::DiskAct& a) noexcept;
 
@@ -380,6 +432,10 @@ private:
 
     [[nodiscard]] infra::OptRef<Order> order_of_(proto::DiskUnit unit) noexcept;
 
+    [[nodiscard]] bool serve_one_() noexcept;
+
+    [[nodiscard]] bool buys_round_(const DiskSlot& answered) const noexcept;
+
     [[nodiscard]] bool serves_(const RelayStamp& h) const noexcept;
 
     struct Rt {
@@ -406,6 +462,9 @@ private:
         infra::OptRef<proto::link::FrameRoute> frames{};
         xthread::Counter polls{}, lent{}, declines{}, acts{}, stale{}, dropped{}, wire_faults{},
             abandoned{}, lane_acts{}, waited{}, idle_passes{};
+        std::optional<Published> published{};
+        SpanSum lane_write{};
+        SpanSum lane_play{};
     };
 
     struct Io {
@@ -416,6 +475,7 @@ private:
     const proto::DiskProtocolRow& row_;
     DiskTurns& turns_;
     const os::IClock& clock_;
+    infra::OptRef<RtKick> rt_kick_{};
     Rt rt_{};
     Io io_{};
     DriveTallyCell drive_tally_{};

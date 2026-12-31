@@ -7,7 +7,7 @@
 namespace mister::ui {
 
 ControllerPort::ControllerPort(Wiring wiring)
-    : wiring_(wiring),
+    : wiring_(std::move(wiring)),
       copy_(std::make_unique<app::input::DeviceRoster>()),
       scratch_(std::make_unique<app::input::DeviceRoster>()) {}
 

@@ -22,7 +22,7 @@ namespace mister::ui {
 namespace {
 
 struct LentCall {
-    LentCall(IOptionsSurface& desk, const PageCall& at) : lend{desk}, call(at) {
+    LentCall(IOptionsSurface& desk, PageCall at) : lend{desk}, call(std::move(at)) {
         call.options = infra::OptRef<OptionsLend>{lend};
     }
 

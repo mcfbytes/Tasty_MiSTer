@@ -2,6 +2,7 @@
 #include "app/disk_lane.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "hal/ocram_record.h"
 #include "hal/reg_word.h"
@@ -10,6 +11,7 @@
 #include "infra/narrow_duration.h"
 #include "infra/run.h"
 #include "proto/link/block_slots.h"
+#include "proto/sd_stat.h"
 #include "svc/blank_save.h"
 #include "svc/storage_backend.h"
 
@@ -59,14 +61,10 @@ namespace {
     return out;
 }
 
-[[nodiscard]] infra::Micros32 worst(infra::Micros32 seen, std::chrono::nanoseconds took) noexcept {
-    return std::max(seen, infra::saturated<infra::Micros32>(took));
 }
 
-}
-
-DiskLane::DiskLane(const Wiring& w) noexcept : Base(w.grant, w.lease, w.route), w_(w) {
-    w.pump.take_disk(*this);
+DiskLane::DiskLane(Wiring w) noexcept : Base(w.grant, w.lease, w.route), w_(std::move(w)) {
+    w_.pump.take_disk(*this);
 }
 
 infra::ByteCount DiskLane::Transfer::bytes() const noexcept {
@@ -228,9 +226,13 @@ void DiskLane::lose_() noexcept {
 bool DiskLane::stands_() noexcept {
     if (writer_ && writer_->echoed() && !writer_->faulted() && writer_->bound())
         return true;
-    tally_.lost.add();
+    (work_open_() ? tally_.lost : tally_.left_idle).add();
     lose_();
     return false;
+}
+
+bool DiskLane::work_open_() const noexcept {
+    return phase_ != Phase::Idle || asked_.has_value();
 }
 
 bool DiskLane::idle_bound_hook_() const noexcept {
@@ -373,7 +375,7 @@ void DiskLane::put_back_() noexcept {
 }
 
 void DiskLane::finish_() noexcept {
-    if (!cur_.write && !cur_.track) {
+    if (cur_.dir == proto::BlockDir::Read && !cur_.track) {
         w_.floors.note_read(
             cur_.slot(),
             cur_.door.run,
@@ -386,7 +388,7 @@ void DiskLane::finish_() noexcept {
 
 void DiskLane::close_() noexcept {
     w_.floors.end(cur_.slot());
-    write_ended_ = write_ended_ || cur_.write;
+    write_ended_ = write_ended_ || cur_.dir == proto::BlockDir::Write;
     phase_ = Phase::Idle;
     due_.reset();
 }
@@ -394,7 +396,7 @@ void DiskLane::close_() noexcept {
 DiskLane::Answer DiskLane::answer_for_(
     const proto::SlotDoor& door,
     WindowPolicy policy,
-    bool write,
+    proto::BlockDir dir,
     bool ours
 ) noexcept {
     if (door.state == State::Empty || door.state == State::Held)
@@ -404,8 +406,8 @@ DiskLane::Answer DiskLane::answer_for_(
         return Answer::Serve;
 
     if (door.state == State::Open || (live && door.attach != proto::StorageSeq::kRefused))
-        return write ? Answer::Skip : Answer::Late;
-    if (write)
+        return dir == proto::BlockDir::Write ? Answer::Skip : Answer::Late;
+    if (dir == proto::BlockDir::Write)
         return Answer::Drop;
     return door.state == State::Vacant ? Answer::Filler : Answer::Late;
 }
@@ -437,9 +439,9 @@ void DiskLane::answer_(infra::OptRef<const svc::ISaveFilesOnIo> saves) noexcept 
         geo.block_size,
         ask.word.block_count()
     );
-    const bool write = ask.word.writes();
+    const proto::BlockDir dir = proto::SdStat::of(ask.word).dir();
     const Save save = saves->save_on_io(slot);
-    Answer how = answer_for_(door, geo.policy, write, serves(save, door));
+    Answer how = answer_for_(door, geo.policy, dir, serves(save, door));
     if (how == Answer::Late)
         how = late_answer_(slot, door.gen);
     if (how == Answer::Skip)
@@ -452,10 +454,10 @@ void DiskLane::answer_(infra::OptRef<const svc::ISaveFilesOnIo> saves) noexcept 
         .ask = staged,
         .policy = geo.policy,
         .track = door.attr.track.ask(ask.lba, staged.count),
-        .write = write,
+        .dir = dir,
         .drop = how == Answer::Drop
     };
-    if (write)
+    if (dir == proto::BlockDir::Write)
         return open_write_();
     open_read_(*saves, save, how);
 }
@@ -703,7 +705,7 @@ void DiskLane::read_ahead_(const svc::ISaveFilesOnIo& saves) noexcept {
 }
 
 void DiskLane::note_wait_() noexcept {
-    tally_.wait_max = worst(tally_.wait_max, w_.clock.now() - cur_.asked.at);
+    tally_.wait_max = infra::worst(tally_.wait_max, w_.clock.now() - cur_.asked.at);
 }
 
 void DiskLane::note_hold_() noexcept {
@@ -715,7 +717,7 @@ void DiskLane::note_hold_() noexcept {
         held_since_ = now;
         return;
     }
-    tally_.hold_max = worst(tally_.hold_max, now - *held_since_);
+    tally_.hold_max = infra::worst(tally_.hold_max, now - *held_since_);
     held_since_.reset();
 }
 

@@ -13,6 +13,7 @@ add_library(mister_app_base STATIC
   src/core_names_load.cpp
   src/docs_folders.cpp
   src/play_refusal.cpp
+  src/rbf_resolve.cpp
   src/card_file.cpp
   src/front_end_image.cpp
   src/remembered_path.cpp
@@ -341,7 +342,6 @@ add_library(mister_app STATIC
   src/prelude_composer.cpp
   src/process_integration.cpp
   src/quiesce_ack.cpp
-  src/rbf_resolve.cpp
   src/readiness_watch.cpp
   src/recorder_control.cpp
   src/romset_alias_reader.cpp
@@ -475,6 +475,7 @@ tasty_add_header_checks(tasty_app_api_header_checks LIB mister_app_api HEADERS
   app/api/request_refusal.h
 )
 tasty_add_header_checks(tasty_app_base_header_checks LIB mister_app_base HEADERS
+  app/rbf_resolve.h
   app/fbuf_words.h
   app/load_request.h
   app/core_loading.h
@@ -673,6 +674,7 @@ tasty_add_header_checks(tasty_app_hd_header_checks LIB mister_app_hd HEADERS
   app/hd/stick_plot.h
   app/hd/page_description.h
   app/hd/icon_edge.h
+  app/hd/pixel_em.h
   app/hd/icon_id.h
   app/hd/row_marks.h
   app/hd/tier_set.h
@@ -1036,7 +1038,6 @@ tasty_add_header_checks(tasty_app_header_checks LIB mister_app HEADERS
   app/romset_alias_reader.h
   app/romset_aliases.h
   app/process_integration.h
-  app/rbf_resolve.h
   app/rt_main.h
   app/round_budget.h
   app/rt_park.h

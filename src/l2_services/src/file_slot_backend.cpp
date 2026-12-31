@@ -10,6 +10,7 @@
 #include "infra/errno.h"
 #include "infra/path_parts.h"
 #include "infra/prelude.h"
+#include "os/raw_monotonic_clock.h"
 #include "svc/save_stage_keeper.h"
 #include "svc/staged_save.h"
 #include "svc/track_image.h"
@@ -142,6 +143,16 @@ Ex<infra::ByteCount> FileSlotBackend::write_at(
     std::span<const std::byte> src
 ) {
     TASTY_SEAT_BODY(FileSlotBackend);
+    const os::RawMonotonicClock::time_point began = keeper_.write_begins();
+    auto n = write_slot_(at, src);
+    keeper_.note_write_took(began);
+    return n;
+}
+
+Ex<infra::ByteCount> FileSlotBackend::write_slot_(
+    proto::FileOffset at,
+    std::span<const std::byte> src
+) {
 
     const bool drive = serves_ == Serves::Coded;
     if (drive)
@@ -170,7 +181,10 @@ Ex<infra::ByteCount> FileSlotBackend::demote_(
 
 Ex<proto::FileSize> FileSlotBackend::create(std::span<const std::byte> first) {
     TASTY_SEAT_BODY(FileSlotBackend);
-    return serving_().create(first);
+    const os::RawMonotonicClock::time_point began = keeper_.write_begins();
+    auto size = serving_().create(first);
+    keeper_.note_write_took(began);
+    return size;
 }
 
 Ex<void> FileSlotBackend::flush() {
@@ -204,9 +218,11 @@ Ex<void> FileSlotBackend::write_track(
     auto track = serving_().track_image();
     if (!track)
         return std::unexpected(Error{Errc::unimplemented, ERR_SITE(), 0});
+    const os::RawMonotonicClock::time_point began = keeper_.write_begins();
     keeper_.note_image_write();
     const Ex<void> wrote = track->write_track(ask, src);
     keeper_.note_image_write();
+    keeper_.note_write_took(began);
     return wrote;
 }
 

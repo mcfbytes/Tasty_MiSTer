@@ -58,6 +58,16 @@ bool FrameRoute::takes(LinkSel sel, FioWordCount words) const noexcept {
     return off_link() && lane_->takes(sel, words);
 }
 
+bool FrameRoute::has_room(LinkSel sel, FioWordCount words) const noexcept {
+    TASTY_SEAT_BODY(FrameRoute);
+    return off_link() && lane_->has_room(sel, words);
+}
+
+bool FrameRoute::ide_frames() const noexcept {
+    TASTY_SEAT_BODY(FrameRoute);
+    return off_link() && lane_->ide_frames();
+}
+
 FrameTicket FrameRoute::ticket() const noexcept {
     TASTY_SEAT_BODY(FrameRoute);
     return lane_ ? lane_->ticket() : FrameTicket{};

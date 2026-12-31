@@ -65,6 +65,7 @@
 #include "proto/types.h"
 #include "svc/input_gates.h"
 #include "svc/io_pass.h"
+#include "svc/save_stage_crossings.h"
 
 namespace mister::app {
 class ScreenshotQueue;
@@ -142,6 +143,7 @@ public:
         CarSources carriers{};
         CdSources cd_drives{};
         infra::OptRef<const app::DiskLaneRouteCell> disk_route{};
+        infra::OptRef<const svc::SaveStageCell> save_stages{};
     };
 
     struct Sources {

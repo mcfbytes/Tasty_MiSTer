@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include "app/grant_endpoint.h"
 #include "app/osd_grant.h"
@@ -34,9 +35,9 @@ public:
         const proto::OsdSurface& surface;
     };
 
-    explicit OcramOsdEndpoint(const Wiring& w) noexcept
+    explicit OcramOsdEndpoint(Wiring w) noexcept
         : GrantEndpoint<OsdGrant, OsdRoute, seat_owner::Ui>(w.grant, w.lease, w.route),
-          w_(w) {}
+          w_(std::move(w)) {}
 
     [[nodiscard]] const OsdRoute& route() const noexcept { return tally_; }
 

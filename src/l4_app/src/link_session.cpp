@@ -326,9 +326,11 @@ LinkSession::RoundEntry LinkSession::poll(bool tick) {
     const bool live_at_entry = session_live();
 
     video_.take_ui_cells();
-    const bool prelude_settled_now = video_.prelude_settled(clock().now());
+    const os::RawMonotonicClock::time_point round_at = clock().now();
+    const bool prelude_settled_now = video_.prelude_settled(round_at);
 
     settle_frames();
+    disks_.see_played(round_at);
 
     if constexpr (kSeatChecksEnabled) {
         if (wire_.line().core_holds() != wire_.port().posted())
@@ -1721,7 +1723,7 @@ void LinkSession::publish_level_() noexcept {
 
 void LinkSession::settle_frames() noexcept {
     frames_.settle(park_.asked());
-    if (frame_stall_.look(frames_.busy(), clock()))
+    if (frame_stall_.look(frames_.busy(), frames_.ticket(), clock()))
         publish_level_();
 }
 

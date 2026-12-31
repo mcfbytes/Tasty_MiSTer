@@ -60,7 +60,7 @@ struct SettingsState final : public ISettingHost {
     SettingsState& operator=(const SettingsState&) = delete;
 
     struct Gate {
-        enum class Kind : std::uint8_t { InGame, CanReload, CoreRunning, CoreSets };
+        enum class Kind : std::uint8_t { InGame, CanReload, CoreRunning, OffersScripts, CoreSets };
         Kind kind;
         svc::SettingId id = svc::SettingId::kCount;
     };
@@ -326,6 +326,7 @@ struct SettingsState final : public ISettingHost {
     ScriptsEntry scripts_entry_;
 
     bool core_running_ = false;
+    bool offers_scripts_ = false;
     bool can_reload_ = false;
 
     bool in_game_ = false;

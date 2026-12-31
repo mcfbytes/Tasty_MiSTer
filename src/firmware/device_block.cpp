@@ -86,9 +86,12 @@ DiskActCounters act_counters_of(app::DiskRelays& relays, proto::DiskProtocol pro
     const infra::OptRef<app::DiskRelay> relay = relays.relay(protocol);
     if (!relay)
         return {};
+    using Cell = infra::OptRef<const xthread::Counter>;
     return DiskActCounters{
-        .acts = infra::OptRef<const xthread::Counter>{relay->acts_counter()},
-        .lane = infra::OptRef<const xthread::Counter>{relay->lane_acts_counter()}
+        .acts = Cell{relay->acts_counter()},
+        .lane = Cell{relay->lane_acts_counter()},
+        .write_us = Cell{relay->lane_write_us_counter()},
+        .play_us = Cell{relay->lane_play_us_counter()}
     };
 }
 
@@ -160,10 +163,12 @@ DiagSampler::DeviceCells DeviceBlock::diag_sources(const BootParts& plat) noexce
         .carriers =
             {.floppy = act_counters_of(wires_.device.disk_relays_, kFloppyBays),
              .ide = act_counters_of(wires_.device.disk_relays_, proto::DiskProtocol::Ide),
+             .bus = act_counters_of(wires_.device.disk_relays_, proto::DiskProtocol::IsaBus),
              .stage = infra::OptRef<const app::StageRouteCell>{owner.stage_route},
              .captures = captures_of(wires_.device.disk_relays_, proto::DiskProtocol::Ide)},
         .cd_drives = cd_sources_of(wires_.device.disk_relays_, kDiscDrives),
         .disk_route = infra::OptRef<const app::DiskLaneRouteCell>{wires_.device.disk_route_},
+        .save_stages = infra::OptRef<const svc::SaveStageCell>{wires_.disc.save_stage_cell_},
     };
 }
 

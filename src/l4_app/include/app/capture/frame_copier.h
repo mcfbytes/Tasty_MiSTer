@@ -62,8 +62,8 @@ public:
 
     static constexpr std::chrono::nanoseconds kEpochWaitNs{90'000'000'000};
 
-    FrameCopier(const Wiring& w, std::optional<hal::ScalerBuffers> window) noexcept
-        : w_(w),
+    FrameCopier(Wiring w, std::optional<hal::ScalerBuffers> window) noexcept
+        : w_(std::move(w)),
           window_(std::move(window)),
           requests_(w_.control.worker()) {}
 

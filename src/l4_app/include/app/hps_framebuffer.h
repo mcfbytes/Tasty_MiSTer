@@ -78,6 +78,8 @@ public:
 
     [[nodiscard]] Ex<void> drop(const FbLease& lease) noexcept;
 
+    void rewrite_mode(const FbLease& lease) noexcept;
+
     [[nodiscard]] bool take_fb_cmd(std::string_view line) noexcept;
 
     void hold(bool on) noexcept { tenancy_.hold(on); }

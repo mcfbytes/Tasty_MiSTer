@@ -76,6 +76,8 @@ public:
         std::optional<hal::ocram::RingDesc> lane{};
         std::optional<hal::ocram::LaneShape> lane_shape{};
 
+        bool ide_frames = false;
+
         std::optional<hal::ocram::RingDesc> replies{};
 
         std::optional<DiskRings> disk{};
@@ -133,6 +135,8 @@ public:
         return session_ ? session_->lane_shape : std::nullopt;
     }
 
+    [[nodiscard]] bool ide_frames() const noexcept { return session_ && session_->ide_frames; }
+
     [[nodiscard]] std::optional<hal::ocram::RingLend> lend_replies() const noexcept;
 
     struct DiskLends {
@@ -180,6 +184,7 @@ private:
         const hal::ocram::ControlPage& page,
         Session& got
     ) noexcept;
+    [[nodiscard]] static const char* ide_frames_(Session& got) noexcept;
 
     [[nodiscard]] static const char* disk_rings_(
         const hal::ocram::ControlPage& page,

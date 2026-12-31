@@ -16,11 +16,13 @@
 #include "hal/reset_counts.h"
 #include "hal/sys_directory.h"
 #include "infra/json_out.h"
+#include "infra/narrow_duration.h"
 #include "infra/opt_ref.h"
 #include "infra/tally.h"
 #include "infra/xthread/telemetry.h"
 #include "record_ctx.h"
 #include "svc/io_pass.h"
+#include "svc/save_stage_crossings.h"
 
 namespace mister::fw {
 
@@ -68,6 +70,7 @@ struct BayView {
     svc::IoPassMicros io_pass_max{};
     svc::IoPassMicros io_pass_p99{};
     svc::IoPassCount io_pass_bulk_run_max{};
+    infra::Micros32 file_write_max{};
     infra::Tally lane_grants{};
     infra::Tally lane_refusals{};
     infra::Tally lane_busy{};
@@ -166,6 +169,7 @@ constexpr void to_json(infra::JsonOut& o, const BayView& v) noexcept {
     o.field("iopmax", v.io_pass_max.count());
     o.field("iop99", v.io_pass_p99.count());
     o.field("iobdef", v.io_pass_bulk_run_max);
+    o.field("iowmax", v.file_write_max.count());
     o.field("lnok", v.lane_grants);
     o.field("lnref", v.lane_refusals);
     o.field("lnbusy", v.lane_busy);
@@ -188,6 +192,7 @@ struct BayRecord {
     infra::OptRef<const app::PadRouteCell> pad_route{};
     infra::OptRef<const app::PadLeaseCell> pad_lease{};
     infra::OptRef<const xthread::Telemetry<app::LoadWindowCounts, SeatTag::Main>> windows{};
+    infra::OptRef<const svc::SaveStageCell> save_stages{};
 
     [[nodiscard]] std::optional<View> sample(const RecordCtx& ctx) const noexcept {
         const app::BayCounts c = counts.sample().value;
@@ -206,6 +211,9 @@ struct BayRecord {
                                                        : infra::CellGen{};
         const app::LoadWindowCounts loads = windows ? windows->sample().value
                                                     : app::LoadWindowCounts{};
+        const infra::Micros32 file_write_max = save_stages
+            ? save_stages->sample().value.summary.file_write_max
+            : infra::Micros32{};
         return View{
             .builds = c.builds,
             .bay_full = c.bay_full,
@@ -250,6 +258,7 @@ struct BayRecord {
             .io_pass_max = io_pass_seen.max_micros(),
             .io_pass_p99 = io_pass_seen.p99(),
             .io_pass_bulk_run_max = io_pass_seen.bulk_run_max,
+            .file_write_max = file_write_max,
             .lane_grants = c.lane_grants,
             .lane_refusals = c.lane_refusals,
             .lane_busy = c.lane_busy,

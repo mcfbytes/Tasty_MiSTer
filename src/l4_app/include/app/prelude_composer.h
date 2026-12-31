@@ -9,6 +9,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "app/audio_pump.h"
 #include "app/prelude_stats.h"
@@ -63,7 +64,7 @@ public:
 
     static constexpr std::chrono::milliseconds kReplyDeadline{1000};
 
-    explicit PreludeComposer(Wiring w) noexcept : w_(w) {}
+    explicit PreludeComposer(Wiring w) noexcept : w_(std::move(w)) {}
 
     PreludeComposer(const PreludeComposer&) = delete;
     PreludeComposer& operator=(const PreludeComposer&) = delete;

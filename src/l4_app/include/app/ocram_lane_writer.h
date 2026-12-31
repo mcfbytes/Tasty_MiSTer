@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "app/block_line.h"
@@ -46,7 +47,7 @@ public:
         infra::Tally busy{};
     };
 
-    explicit OcramLaneWriter(Wiring wiring) noexcept : wiring_(wiring) {}
+    explicit OcramLaneWriter(Wiring wiring) noexcept : wiring_(std::move(wiring)) {}
 
     OcramLaneWriter(const OcramLaneWriter&) = delete;
     OcramLaneWriter& operator=(const OcramLaneWriter&) = delete;

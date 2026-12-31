@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 
 #include "app/conf_str_cell.h"
 #include "app/event.h"
@@ -62,7 +63,7 @@ public:
         infra::OptRef<ApiDesk> api{};
     };
 
-    explicit UiSink(const Wiring& w) noexcept : w_(w) {}
+    explicit UiSink(Wiring w) noexcept : w_(std::move(w)) {}
 
     UiSink(const UiSink&) = delete;
     UiSink& operator=(const UiSink&) = delete;

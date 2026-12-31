@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 #include "app/input/pad_level_sink.h"
 #include "app/grant_endpoint.h"
@@ -55,9 +56,9 @@ public:
         infra::OptRef<Port> port{};
     };
 
-    explicit LwPadEndpoint(const Wiring& w) noexcept
+    explicit LwPadEndpoint(Wiring w) noexcept
         : GrantEndpoint<PadGrant, PadRoute, seat_owner::Input>(w.grant, w.lease, w.route),
-          w_(w) {}
+          w_(std::move(w)) {}
 
     [[nodiscard]] bool emit(svc::PlayerIndex player, proto::PadMasks masks) noexcept override;
     [[nodiscard]] bool release(svc::PlayerIndex player, svc::JoyMask tested) noexcept override;

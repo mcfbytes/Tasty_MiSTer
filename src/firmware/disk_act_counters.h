@@ -10,6 +10,8 @@ namespace mister::fw {
 struct DiskActCounters {
     infra::OptRef<const xthread::Counter> acts{};
     infra::OptRef<const xthread::Counter> lane{};
+    infra::OptRef<const xthread::Counter> write_us{};
+    infra::OptRef<const xthread::Counter> play_us{};
 };
 
 }

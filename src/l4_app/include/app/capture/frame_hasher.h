@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include "app/capture/avi_encoder.h"
 #include "app/capture/encode_status.h"
@@ -36,7 +37,7 @@ public:
     static constexpr infra::ParkTimeout kHeldPollMs{5};
     static constexpr unsigned kJobsPerPass = 4;
 
-    explicit FrameHasher(const Wiring& w) noexcept : w_(w) {}
+    explicit FrameHasher(Wiring w) noexcept : w_(std::move(w)) {}
 
     FrameHasher(const FrameHasher&) = delete;
     FrameHasher& operator=(const FrameHasher&) = delete;

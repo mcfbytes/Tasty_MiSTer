@@ -87,12 +87,12 @@ Ex<void> BlockSlots::announce(
     if (auto r = block_poll_.send_config(link, slot0_file); !r)
         return r;
 
+    const hal::Width framing = link.io_version() != hal::IoVersion{0} ? hal::Width::Word
+                                                                      : hal::Width::Byte;
+
     SpiFrame frame{link};
     if (auto r = frame.begin(UioOp::SetSdInfo); !r)
         return r;
-
-    const hal::Width framing = link.io_version() != hal::IoVersion{0} ? hal::Width::Word
-                                                                      : hal::Width::Byte;
     if (auto r = emit_size_words(size_bytes, frame, framing); !r)
         return r;
     if (auto r = frame.end(); !r)

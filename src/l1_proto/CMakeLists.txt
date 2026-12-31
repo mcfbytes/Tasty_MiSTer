@@ -153,6 +153,7 @@ tasty_add_header_checks(tasty_proto_types_header_checks LIB mister_proto_types H
   proto/image_sink.h
   proto/image_source.h
   proto/media_access.h
+  proto/block_dir.h
   proto/track_shape.h
   proto/irq_binding.h
   proto/item.h

@@ -13,6 +13,11 @@ void DiskTurns::deal(proto::DiskProtocolSet dealt) noexcept {
     spent_ = false;
 }
 
+bool DiskTurns::dealt(proto::DiskProtocol relay) const noexcept {
+    TASTY_SEAT_BODY(DiskTurns);
+    return dealt_.contains(relay);
+}
+
 bool DiskTurns::begin(proto::DiskProtocol relay) noexcept {
     TASTY_SEAT_BODY(DiskTurns);
     if (relay != holder_)

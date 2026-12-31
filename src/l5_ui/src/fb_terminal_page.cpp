@@ -70,6 +70,9 @@ FbTerminalPage::FbTerminalPage(
     : wrapper_(TerminalScript::for_document(document.path(), crt_console_of(host))),
       on_analog_(crt_console_of(host).has_value()) {}
 
+FbTerminalPage::FbTerminalPage(infra::OptRef<FbTerminalHost> host) noexcept
+    : on_analog_(crt_console_of(host).has_value()) {}
+
 void FbTerminalPage::on_exit(PageCall& at) noexcept {
     TASTY_SEAT_BODY(FbTerminalPage);
 
@@ -89,7 +92,15 @@ void FbTerminalPage::on_enter(PageCall& at) {
         refusals_.add();
         return;
     }
-    const Ex<void> launched = at.ctx.terminal->launch(wrapper_);
+    resumed_ = at.ctx.terminal->left_running();
+    if (resumed_) {
+        at.ctx.terminal->resume();
+        phase_ = at.ctx.terminal->phase();
+        return;
+    }
+    if (!wrapper_)
+        return;
+    const Ex<void> launched = at.ctx.terminal->launch(*wrapper_);
     if (!launched)
         refusals_.add();
     phase_ = launched ? at.ctx.terminal->phase() : TerminalPhase::Failed;
@@ -118,6 +129,12 @@ bool FbTerminalPage::describe(app::hd::PageDescription&, const PageView&) const 
 
 Transition FbTerminalPage::handle(const UiEvent& ev, PageCall& at) {
     TASTY_SEAT_BODY(FbTerminalPage);
+
+    if (resumed_ && phase_ != TerminalPhase::Ended && ev.buttons.intersects({UiEvent::Menu})) {
+        if (at.ctx.terminal)
+            at.ctx.terminal->leave();
+        return Transition::pop();
+    }
     if (phase_ != TerminalPhase::Ended)
         return Transition{};
     if (!ev.raw.is_release()) {
@@ -132,7 +149,7 @@ Transition FbTerminalPage::handle(const UiEvent& ev, PageCall& at) {
 Transition FbTerminalPage::finish_(PageCall& at) {
     if (at.ctx.terminal)
         at.ctx.terminal->finish();
-    return ring_script_ ? Transition::pop() : Transition::leave();
+    return shows_document_() ? Transition::leave() : Transition::pop();
 }
 
 Transition FbTerminalPage::fall_back_(PageContext& ctx) {
@@ -159,12 +176,12 @@ Transition FbTerminalPage::on_tick(PageCall& at) {
     if (phase_ == TerminalPhase::Failed)
         return fall_back_(at.ctx);
 
-    if (phase_ == TerminalPhase::Ended && !ring_script_ && at.ctx.terminal->exited_clean())
+    if (phase_ == TerminalPhase::Ended && shows_document_() && at.ctx.terminal->exited_clean())
         return finish_(at);
     if (phase_ == TerminalPhase::Detached)
         return Transition::pop();
 
-    if (phase_ == TerminalPhase::Idle && was != TerminalPhase::Idle)
+    if (phase_ == TerminalPhase::Idle && (was != TerminalPhase::Idle || !wrapper_))
         return Transition::pop();
     return Transition{};
 }

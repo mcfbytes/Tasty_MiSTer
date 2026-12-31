@@ -61,11 +61,12 @@ IReplayStage::Step ScanStage::tick(Ctx ctx) noexcept {
 IReplayStage::Step ScanStage::read_lines_(Ctx ctx) noexcept {
     std::array<std::byte, ReplayPlay::kReadChunk> buf;
     proto::FileSize spent{};
+    Log& log = log_;
     while (spent < ReplayPlay::kTickBudget) {
         if (!file_size_.holds(off_)) {
             std::optional<PlayRefusal> refused;
             const bool go = lines_.finish(
-                [ctx, &log = log_, &refused](const cores::tas::MovieLines::Line& l) {
+                [ctx, &log, &refused](const cores::tas::MovieLines::Line& l) {
                     refused = log.on_line(ctx, l);
                     return !refused;
                 }
@@ -90,7 +91,7 @@ IReplayStage::Step ScanStage::read_lines_(Ctx ctx) noexcept {
         std::optional<PlayRefusal> refused;
         const bool go = lines_.feed(
             got->first_in(std::span<const std::byte>(buf)),
-            [ctx, &log = log_, &refused](const cores::tas::MovieLines::Line& l) {
+            [ctx, &log, &refused](const cores::tas::MovieLines::Line& l) {
                 refused = log.on_line(ctx, l);
                 return !refused;
             }

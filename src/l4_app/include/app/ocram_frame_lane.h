@@ -76,6 +76,7 @@ public:
     [[nodiscard]] Ex<void> end() override;
     [[nodiscard]] std::optional<hal::LinkWord> opcode_reply() const noexcept override;
 
+    [[nodiscard]] bool ide_frames() const noexcept override;
     [[nodiscard]] bool captures() const noexcept override;
     [[nodiscard]] Ex<void> capture(const proto::link::CaptureFrame& frame) override;
 
@@ -83,6 +84,10 @@ public:
     [[nodiscard]] bool busy() const noexcept override;
     [[nodiscard]] bool drained() const noexcept override;
     [[nodiscard]] bool takes(proto::LinkSel sel, proto::FioWordCount words) const noexcept override;
+    [[nodiscard]] bool has_room(
+        proto::LinkSel sel,
+        proto::FioWordCount words
+    ) const noexcept override;
     [[nodiscard]] proto::link::FrameTicket ticket() const noexcept override;
     [[nodiscard]] proto::link::FramePlay play_of(
         proto::link::FrameTicket ticket
@@ -119,6 +124,11 @@ private:
 
     [[nodiscard]] Plays plays_(proto::LinkSel sel) const noexcept;
 
+    [[nodiscard]] hal::ocram::Words extent_(
+        proto::LinkSel sel,
+        proto::FioWordCount words
+    ) const noexcept;
+
     [[nodiscard]] hal::ocram::RecordHeader header_(hal::ocram::LaneArg::Sel sel) const noexcept;
 
     [[nodiscard]] bool publish_() noexcept;
@@ -128,6 +138,7 @@ private:
     hal::ocram::RingLend lend_{};
     std::optional<hal::ocram::LaneShape> shape_{};
     bool captures_ = false;
+    bool ide_frames_ = false;
     std::optional<hal::ocram::RingWriter<seat_owner::RT>> ring_{};
     hal::ocram::LFrameStage<kStage> stage_{};
     std::optional<hal::ocram::LaneArg::Tag> tag_{};

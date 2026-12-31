@@ -20,7 +20,7 @@ class ConfirmPage final : public Page {
     TASTY_SEAT_RESIDENT(Ui);
 
 public:
-    enum class Unasked : std::uint8_t { AnyKeyPops, CloseAll, Leave };
+    enum class Unasked : std::uint8_t { AnyKeyPops, CloseAll, Leave, ShowConsole };
 
     struct Spec {
         std::string title{};

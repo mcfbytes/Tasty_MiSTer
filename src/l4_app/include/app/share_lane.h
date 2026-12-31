@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 
 #include "app/load_window_map.h"
 #include "app/share_grant.h"
@@ -39,7 +40,7 @@ public:
         infra::Tally served{};
     };
 
-    explicit ShareLane(const Wiring& w) noexcept : w_(w) {}
+    explicit ShareLane(Wiring w) noexcept : w_(std::move(w)) {}
 
     void serve() noexcept override;
 

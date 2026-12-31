@@ -39,7 +39,7 @@ public:
         std::optional<hal::ocram::Ring> behind{};
     };
 
-    explicit EvtPump(const Wiring& w) noexcept;
+    explicit EvtPump(Wiring w) noexcept;
 
     void take_slots(IEvtTaker& slots) noexcept { slots_ = infra::OptRef<IEvtTaker>{slots}; }
 

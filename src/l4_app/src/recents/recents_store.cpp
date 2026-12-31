@@ -77,8 +77,8 @@ public:
             return *this;
         }
 
-        [[nodiscard]] bool operator!=(const Iterator& other) const noexcept {
-            return rest_.data() != other.rest_.data();
+        [[nodiscard]] bool operator==(const Iterator& other) const noexcept {
+            return rest_.data() == other.rest_.data();
         }
 
     private:

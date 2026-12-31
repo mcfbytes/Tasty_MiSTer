@@ -13,6 +13,8 @@ class DiskTurns {
 public:
     void deal(proto::DiskProtocolSet dealt) noexcept;
 
+    [[nodiscard]] bool dealt(proto::DiskProtocol relay) const noexcept;
+
     [[nodiscard]] bool begin(proto::DiskProtocol relay) noexcept;
 
     [[nodiscard]] bool pass_idle(proto::DiskProtocol relay) noexcept;

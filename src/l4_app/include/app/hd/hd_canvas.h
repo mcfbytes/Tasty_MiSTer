@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 
 #include "app/hd/band_fade_pattern.h"
 #include "app/hd/band_gradient_pattern.h"
@@ -33,7 +34,7 @@ public:
         const os::IClock& clock;
     };
 
-    explicit HdCanvas(const Wiring& w) noexcept : w_(w) {}
+    explicit HdCanvas(Wiring w) noexcept : w_(std::move(w)) {}
 
     HdCanvas(const HdCanvas&) = delete;
     HdCanvas& operator=(const HdCanvas&) = delete;

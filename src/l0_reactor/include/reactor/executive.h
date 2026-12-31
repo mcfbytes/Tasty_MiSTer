@@ -58,7 +58,9 @@ public:
 
     [[nodiscard]] bool take_stop() noexcept;
 
-    void service_round(IWireToken& wire) noexcept;
+    enum class OffTick : std::uint8_t { Rest, Serve };
+
+    void service_round(IWireToken& wire, OffTick off_tick = OffTick::Rest) noexcept;
 
     [[nodiscard]] bool round_unclaimed() const noexcept { return !round_claimed_; }
 
@@ -98,7 +100,7 @@ private:
           miss_log_(wiring.miss_log),
           round_timer_(wiring.round_timer) {}
 
-    void service_round(bool swept, IWireToken& wire);
+    void sweep_rows_(bool swept, OffTick off_tick, IWireToken& wire);
     void run_service(ServiceSlot row, RoundSegment seg, IWireToken& wire);
 
     xthread::RtStats& stats_;

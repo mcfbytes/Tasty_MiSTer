@@ -667,7 +667,16 @@ struct SlintRasterOf<C>::Impl {
         metrics = hd_under_band(card_metrics, HdPx::of(next.band.h));
     }
 
-    const PageDescription& fit(const PageDescription& page) {
+    const PageDescription& fit(const PageDescription& described) {
+        const bool railed = layout.band.is_empty()
+            && !described.hub.count.empty()
+            && !described.hub.depth.empty();
+        const HdBodyRoom room{
+            .card_w = HdPx::of(layout.panel.w),
+            .railed = railed,
+            .pixel_em = traits.pixel_em
+        };
+        const PageDescription page = hd_wrap_body(described, hd_body_columns(metrics, room));
         if (!(page.title == fit_title) || page.total != fit_total) {
             fit_title = page.title;
             fit_total = page.total;

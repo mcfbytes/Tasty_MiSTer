@@ -125,16 +125,16 @@ public:
         infra::OptRef<LwStageEndpoint> stage{};
     };
 
-    LadderHostAdapter(const Edges& edges, const Lent& lent, const BeltFacts& belt) noexcept
+    LadderHostAdapter(const Edges& edges, Lent lent, BeltFacts belt) noexcept
         : edges_(edges),
-          lent_(lent),
-          belt_(belt) {}
+          lent_(std::move(lent)),
+          belt_(std::move(belt)) {}
 
-    LadderHostAdapter(const Edges& edges, const Lent& lent) noexcept
-        : LadderHostAdapter(edges, lent, BeltFacts{}) {}
+    LadderHostAdapter(const Edges& edges, Lent lent) noexcept
+        : LadderHostAdapter(edges, std::move(lent), BeltFacts{}) {}
 
-    LadderHostAdapter(const Edges&&, const Lent&, const BeltFacts&) = delete;
-    LadderHostAdapter(const Edges&&, const Lent&) = delete;
+    LadderHostAdapter(const Edges&&, Lent, BeltFacts) = delete;
+    LadderHostAdapter(const Edges&&, Lent) = delete;
     LadderHostAdapter(const LadderHostAdapter&) = delete;
     LadderHostAdapter& operator=(const LadderHostAdapter&) = delete;
 

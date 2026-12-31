@@ -1376,6 +1376,23 @@ static_assert(
     "on_mount: a Save row is the slot service's already, and GenericCore refuses it"
 );
 
+consteval bool mounted_image_rows_are_announced() {
+    for (const CoreFactory& f : kCoreTable) {
+        for (const FileSlot& s : f.profile.slots) {
+            const bool mounted = s.writable || !f.streams_files();
+            if (s.role == SlotRole::Image && !is_load_row(s) && mounted && !s.via_slot_service)
+                return false;
+        }
+    }
+    return true;
+}
+
+static_assert(
+    mounted_image_rows_are_announced(),
+    "an Image row that is written, or whose core takes no stream, is a mount: it says "
+    "via_slot_service, or the core is never told of the disk"
+);
+
 }
 
 std::span<const CoreFactory> core_table() {

@@ -235,6 +235,8 @@ struct OcramCaps {
 
     [[nodiscard]] constexpr bool disk_lane() const noexcept { return kDiskLane.test(v); }
 
+    [[nodiscard]] constexpr bool ide_frames() const noexcept { return kIdeFrames.test(v); }
+
     [[nodiscard]] constexpr bool spi_blk_removed() const noexcept { return kSpiBlkOff.test(v); }
 
     [[nodiscard]] constexpr bool spi_osd_removed() const noexcept { return kSpiOsdOff.test(v); }
@@ -249,6 +251,7 @@ struct OcramCaps {
     static constexpr RegField<std::uint32_t> kEvents{11, 1};
     static constexpr RegField<std::uint32_t> kCaptures{12, 1};
     static constexpr RegField<std::uint32_t> kDiskLane{13, 1};
+    static constexpr RegField<std::uint32_t> kIdeFrames{14, 1};
     static constexpr RegField<std::uint32_t> kSpiBlkOff{16, 1};
     static constexpr RegField<std::uint32_t> kSpiOsdOff{17, 1};
     static constexpr RegField<std::uint32_t> kSpiEvtOff{18, 1};

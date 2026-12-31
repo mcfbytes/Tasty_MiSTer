@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <string_view>
+#include <utility>
 
 #include "infra/error.h"
 #include "infra/message_sum.h"
@@ -12,9 +13,9 @@
 
 namespace mister::app::api {
 
-ApiTopics::ApiTopics(const Sources& from) noexcept
-    : from_(from),
-      lane_(infra::wired_end(from.notices.consumer(), "ApiNoticeLane consumer minted twice")) {
+ApiTopics::ApiTopics(Sources from) noexcept
+    : from_(std::move(from)),
+      lane_(infra::wired_end(from_.notices.consumer(), "ApiNoticeLane consumer minted twice")) {
     for (infra::Tally& rev : revs_)
         rev.set(infra::Tally{1});
 }

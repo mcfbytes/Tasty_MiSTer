@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <utility>
 
 #include "app/core_frame_record.h"
 #include "app/frame_demand.h"
@@ -32,7 +33,7 @@ public:
 
     static constexpr proto::FioWordCount kMaxRoundWords = proto::link::FrameCounterRead::kReadWords;
 
-    explicit CoreFrameCounter(const Wiring& w) noexcept : w_(w) {}
+    explicit CoreFrameCounter(Wiring w) noexcept : w_(std::move(w)) {}
 
     CoreFrameCounter(const CoreFrameCounter&) = delete;
     CoreFrameCounter& operator=(const CoreFrameCounter&) = delete;
